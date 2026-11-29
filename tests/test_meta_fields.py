@@ -155,5 +155,59 @@ class TestMetaFieldsPage(unittest.TestCase):
                                 "副标题 max-width 太窄会换行（当前 %s）" % wm.group(1))
 
 
+class TestFmtDateBeijing(unittest.TestCase):
+    """fmtDate 必须把 UTC 时间戳转成北京时间显示（2026-11-29 用户定）。
+
+    背景：daily 在 UTC 22:33 跑（北京次日 06:33），页面直接切前 10 位显示
+    11-28，差一天。显式 +8h 后取 UTC 日期，不依赖访问者浏览器本地时区。
+    """
+    @classmethod
+    def setUpClass(cls):
+        with open(INDEX, encoding="utf-8") as f:
+            cls.text = f.read()
+        m = re.search(r"function fmtDate\(s\)\{[\s\S]*?\n\}", cls.text)
+        if not m:
+            raise AssertionError("index.html 未找到 fmtDate 函数")
+        cls.fn = m.group(0)
+
+    def _run_cases(self, cases):
+        try:
+            subprocess.run(["node", "--version"], check=True, capture_output=True)
+        except (FileNotFoundError, subprocess.CalledProcessError):
+            self.skipTest("node 不可用，跳过 fmtDate 运行时验证")
+        js = self.fn + "\n" + """
+const cases = %s;
+for (const [inp, want] of cases) {
+  const got = fmtDate(inp);
+  if (got !== want) {
+    console.error('FAIL ' + JSON.stringify(inp) + ' -> ' + got + ' (want ' + want + ')');
+    process.exit(1);
+  }
+}
+console.log('OK ' + cases.length);
+""" % json.dumps(cases, ensure_ascii=False)
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr.strip() or r.stdout.strip())
+
+    def test_utc_late_night_shows_next_beijing_day(self):
+        """UTC 22:33 → 北京次日 06:33，必须显示次日（本次 bug 的回归用例）。"""
+        self._run_cases([
+            ["2026-11-28T22:33:56Z", "2026.11.29"],
+            ["2026-11-28T16:00:00Z", "2026.11.29"],  # 北京 00:00
+            ["2026-11-28T15:59:59Z", "2026.11.28"],  # 北京 23:59
+        ])
+
+    def test_seed_without_timezone_treated_as_utc(self):
+        """种子值不带 Z，必须按 UTC 处理，不能随访问者浏览器时区漂移。"""
+        self._run_cases([["2026-11-16T12:13:36", "2026.11.16"]])
+
+    def test_year_boundary_and_empty(self):
+        self._run_cases([
+            ["2025-12-31T20:00:00Z", "2026.01.01"],
+            ["2026-11-29T02:00:00Z", "2026.11.29"],
+            ["", "—"],
+        ])
+
+
 if __name__ == "__main__":
     unittest.main()

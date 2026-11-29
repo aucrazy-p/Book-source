@@ -282,7 +282,14 @@ function copyOne(i){copyText(JSON.stringify([SOURCES[i]]),'已复制该书源')}
 
 function fmtDate(s){
   if(!/^\d{4}-\d{2}-\d{2}/.test(s||'')) return s||'—';
-  const [y,m,d]=s.slice(0,10).split('-');return y+'.'+m+'.'+d;
+  // meta.json 的时间戳是 UTC；不带时区后缀的种子值也按 UTC 解析，避免浏览器按本地时区漂移。
+  // 显式 +8h 后取 UTC 日期字段，不依赖访问者所在时区，统一显示北京时间。
+  const iso=/(?:Z|[+-]\d{2}:?\d{2})$/.test(s)?s:s+'Z';
+  const t=new Date(iso);
+  if(isNaN(t.getTime())) return s;
+  const bj=new Date(t.getTime()+8*3600*1000);
+  const p=n=>String(n).padStart(2,'0');
+  return bj.getUTCFullYear()+'.'+p(bj.getUTCMonth()+1)+'.'+p(bj.getUTCDate());
 }
 function initStats(){
   document.getElementById('statCount').textContent=SOURCES.filter(s=>!isAdult(s)).length;
