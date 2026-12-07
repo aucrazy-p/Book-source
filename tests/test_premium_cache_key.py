@@ -42,7 +42,7 @@ class TestPremiumCacheKey(unittest.TestCase):
 
     def test_no_restore_keys(self):
         """premium cache 步骤不得设 restore-keys（前缀命中会破坏版本升级语义）。"""
-        seg = self.text.split("Restore premium pool from cache", 1)[1].split("Collect candidate", 1)[0]
+        seg = self.text.split("Restore premium pool from cache", 1)[1].split("20 页分页源缓存", 1)[0]
         self.assertNotIn("restore-keys", seg,
                          "premium cache 步骤不得设 restore-keys")
 

@@ -50,9 +50,18 @@ PREMIUM_COLLECTION_ID = "df898047-f6f3-4437-93c6-147edc8559b3"
 PREMIUM_MAX_BYTES = 256 * 1024 * 1024   # 大合集导出实测 89MB
 PREMIUM_TIMEOUT = 180                   # 实测下载约 84s，留余量
 ADULT_FILTER_PY = os.path.join(HERE, "02_normalize.py")
-# 死链代理阈值（premium 专用）：更新超 3 年剔除，2~3 年降权排到队尾
-PREMIUM_STALE_YEARS = 3
-PREMIUM_AGE_YEARS = 2
+# 新鲜度阈值（用户 2026-12-07 拍板：大合集和分页源都剔除 >10 个月的老源）。
+# 原 premium 是 >3 年剔除 / 2~3 年降权；实测探到的全是 2024-12 老源且 0 入池，
+# 收紧到 10 个月（300 天），取消降权档（downgraded_age 字段保留兼容，恒 0）。
+STALE_DAYS = 300
+# 兼容旧引用（若测试/外部脚本仍读这两个常量）
+PREMIUM_STALE_YEARS = 0
+PREMIUM_AGE_YEARS = 0
+
+# 单源分页接口：GET /import/book-sources/<page>-50 → 标准 legado JSON 数组（50 条/页），
+# 与 /shuyuan/book-sources（只有元数据）不同，这里的规则可直接进探测。
+PAGE_IMPORT = API + "/import/book-sources"
+SOURCE_PAGES = 20
 
 REQUEST_DELAY = 0.8
 RETRIES = 2
@@ -311,20 +320,18 @@ def premium_filter(sources, log=print):
         except (TypeError, ValueError, OverflowError):
             return 0
 
-    # 4) 死链代理：超 3 年剔除，2~3 年降权（保留但排到队尾）。
-    # 仅对「真实时间戳」做年龄判定；小整数/未来离谱值视为无有效时间，
-    # 既不剔除也不降权（兼容测试与脏数据，避免误杀）。
+    # 4) 新鲜度：>10 个月（300 天）直接剔除（用户 2026-12-07 拍板）。
+    # 无有效时间戳（小整数/未来离谱值）在 premium 侧保留（历史行为，兼容旧测试），
+    # 但分页源走 recent_page_filter 会剔除无时间者——两批口径不同是有意为之：
+    # premium 是老静态合集（很多源没时间戳但能用），分页源是滚动新源（要求明确新鲜）。
     now_ms = int(time.time() * 1000)
-    year_ms = 365 * 24 * 3600 * 1000
+    day_ms = 24 * 3600 * 1000
     fresh = []
     aged = []
     for s in filtered:
         t = _real_ms(s.get("lastUpdateTime"))
-        if t and now_ms - t > PREMIUM_STALE_YEARS * year_ms:
+        if t and now_ms - t > STALE_DAYS * day_ms:
             meta["dropped_stale"] += 1
-        elif t and now_ms - t > PREMIUM_AGE_YEARS * year_ms:
-            meta["downgraded_age"] += 1
-            aged.append(s)
         else:
             fresh.append(s)
 
@@ -360,13 +367,126 @@ def premium_filter(sources, log=print):
                  reverse=True)
     meta["after"] = len(deduped)
     log("[premium] 筛选 %d→%d（JS %d / 无搜索 %d / 非HTTP %d / 成人 %d / 成人域 %d / "
-        "超期 %d / 老源降权 %d / 同站换皮 %d / 跨host换皮 %d）"
+        "超期(>%d天) %d / 同站换皮 %d / 跨host换皮 %d）"
         % (meta["before"], meta["after"], meta["dropped_js"],
            meta["dropped_nosearch"], meta["dropped_nonhttp"],
            meta["dropped_adult"], meta["dropped_adult_domain"],
-           meta["dropped_stale"], meta["downgraded_age"],
+           STALE_DAYS, meta["dropped_stale"],
            meta["dropped_dup"], meta["dropped_crosshost_dup"]))
     return deduped, meta
+
+
+# ---- 20 页分页源采集（用户 2026-12-07 指令）----
+
+def recent_page_filter(sources, log=print):
+    """分页源新鲜度过滤：只留 lastUpdateTime 在近 10 个月（300 天）内的源。
+
+    与 premium_filter 的区别：无时间戳/脏值在这里一律剔除——分页源是滚动
+    新源，拿不到更新时间就无法证明新鲜，宁可不要（用户「去掉 >10 个月的」）。
+    返回 (保留列表, meta)。
+    """
+    meta = {"before": len(sources), "after": 0,
+            "dropped_stale": 0, "dropped_no_time": 0}
+    if not isinstance(sources, list):
+        meta["error"] = "payload not a list"
+        return [], meta
+    now_ms = int(time.time() * 1000)
+    day_ms = 24 * 3600 * 1000
+    kept = []
+    for s in sources:
+        if not isinstance(s, dict):
+            meta["dropped_no_time"] += 1
+            continue
+        t = _real_ms(s.get("lastUpdateTime"))
+        if not t:
+            meta["dropped_no_time"] += 1
+        elif now_ms - t > STALE_DAYS * day_ms:
+            meta["dropped_stale"] += 1
+        else:
+            kept.append(s)
+    meta["after"] = len(kept)
+    log("[pages] 新鲜度过滤 %d→%d（>%d天剔除 %d / 无有效时间剔除 %d）"
+        % (meta["before"], meta["after"], STALE_DAYS,
+           meta["dropped_stale"], meta["dropped_no_time"]))
+    return kept, meta
+
+
+def fetch_recent_pages(pages=SOURCE_PAGES, log=print):
+    """采 yiove 单源分页 1..pages，每页 50 条，失败页跳过不中断。
+
+    返回 (sources, meta)；每条打 _upstream=yiove:pages / _is_valid=True。
+    """
+    meta = {"kind": "pages", "pages": pages, "fetched": 0, "failed_pages": 0,
+            "errors": []}
+    out = []
+    seen = set()
+    for p in range(1, pages + 1):
+        url = "%s/%d-50" % (PAGE_IMPORT, p)
+        obj, fetch_meta = get_json(url)
+        n = len(obj) if isinstance(obj, list) else 0
+        if not isinstance(obj, list):
+            meta["failed_pages"] += 1
+            meta["errors"].append({"page": p, "error": fetch_meta.get("error", "非数组")})
+            log("  ✗ pages 第 %d 页失败: %s" % (p, fetch_meta.get("error", "非数组")))
+            continue
+        meta["fetched"] += 1
+        added = 0
+        for s in obj:
+            if not isinstance(s, dict):
+                continue
+            u = str(s.get("bookSourceUrl") or "").strip()
+            if not u:
+                continue
+            key = source_id(u)
+            if key in seen:
+                continue
+            seen.add(key)
+            s = dict(s)
+            s["_upstream"] = "yiove:pages"
+            s["_is_valid"] = True
+            out.append(s)
+            added += 1
+        log("  ✓ pages 第 %d 页取回 %d 条（新增 %d）" % (p, n, added))
+    meta["count"] = len(out)
+    return out, meta
+
+
+def merge_pages_pool(sources, pages, log=print):
+    """把分页源前置并入常规候选，按 source_id 去重（pages 优先）。
+
+    与 merge_premium_pool 同口径：候选池数组顺序决定探测分配（06_pool.plan
+    从头取 50），新源必须前置才能在预算内被探到。
+    """
+    meta = {"kind": "pages_merge", "regular": len(sources),
+            "pages": len(pages), "added": 0, "overlap": 0}
+    out = []
+    seen = set()
+    for s in pages:
+        if not isinstance(s, dict):
+            continue
+        key = source_id(s.get("bookSourceUrl") or "")
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        s = dict(s)
+        s["_upstream"] = "yiove:pages"
+        s["_is_valid"] = True
+        out.append(s)
+        meta["added"] += 1
+    regular_out = []
+    for s in sources:
+        key = source_id(s.get("bookSourceUrl") or "")
+        if key and key in seen:
+            meta["overlap"] += 1
+            continue
+        if key:
+            seen.add(key)
+        regular_out.append(s)
+    result = out + regular_out
+    meta["total"] = len(result)
+    log("[pages] 并入候选池（pages %d 条前置 / 与常规重叠 %d 条）"
+        % (meta["added"], meta["overlap"]))
+    return result, meta
 
 
 def load_premium_pool(path):
@@ -440,7 +560,7 @@ def merge_premium_pool(sources, premium, log=print):
     return out, meta
 
 
-def collect(run_id, n_cols, n_single, pages, premium=False):
+def collect(run_id, n_cols, n_single, pages, premium=False, pages_recent=0):
     d = run_dir(run_id)
     os.makedirs(d, exist_ok=True)
     merged, provenance = {}, []
@@ -529,6 +649,36 @@ def collect(run_id, n_cols, n_single, pages, premium=False):
             provenance.append(merge_meta)
             strategy += "+premium"
 
+    # 20 页分页源补给（用户 2026-12-07）：与 premium 并存，两批都前置并入。
+    # 周级缓存 key 由 workflow 注入；命中缓存仍重跑 recent_page_filter，
+    # 保证「>10 个月剔除」规则即时生效（同 premium 重筛做法）。
+    if pages_recent > 0:
+        pages_path = os.path.join(d, "pages_pool.jsonl")
+        page_sources = load_premium_pool(pages_path)   # 同格式 jsonl，复用读取
+        if page_sources:
+            cached_count = len(page_sources)
+            pmeta2 = {"kind": "pages_cache", "path": pages_path,
+                      "count": cached_count, "from_cache": True}
+            print("[pages] 命中缓存 %d 条" % cached_count)
+        else:
+            page_sources, pmeta2 = fetch_recent_pages(pages_recent)
+            if page_sources:
+                from lib import dump_jsonl
+                dump_jsonl(pages_path, page_sources)
+                print("[pages] 采集结果落盘 %d 条 → %s" % (len(page_sources), pages_path))
+        provenance.append(pmeta2)
+        if page_sources:
+            # 分页源与 premium 同款 7 步筛选（结构/成人/10月/换皮去重），
+            # 一步都不能少——分页源同样是公众投稿，擦边源必须挡在候选池外。
+            # 再额外跑 recent_page_filter 剔除无时间戳者（分页源要求明确新鲜）。
+            page_sources, page_premium_meta = premium_filter(page_sources)
+            provenance.append({"kind": "pages_premium_filter", **page_premium_meta})
+            page_sources, page_fresh_meta = recent_page_filter(page_sources)
+            provenance.append({"kind": "pages_filter", **page_fresh_meta})
+            sources, pages_merge_meta = merge_pages_pool(sources, page_sources)
+            provenance.append(pages_merge_meta)
+            strategy += "+pages"
+
     if not sources:
         # 上游全失败（如 CI 机房 IP 被 403）：回退种子，保证池不空转、流程能跑通。
         seed_sources, seed_meta = load_seed()
@@ -574,7 +724,7 @@ def collect(run_id, n_cols, n_single, pages, premium=False):
 def main():
     if len(sys.argv) < 2:
         print("用法: python collect_yiove.py <run_id> [--collections 8] [--single 0] "
-              "[--pages 1] [--premium]")
+              "[--pages 1] [--premium] [--pages-recent 20]")
         sys.exit(1)
     run_id = sys.argv[1]
 
@@ -582,7 +732,8 @@ def main():
         return int(sys.argv[sys.argv.index(name) + 1]) if name in sys.argv else default
 
     collect(run_id, arg("--collections", 8), arg("--single", 0), arg("--pages", 1),
-            premium="--premium" in sys.argv)
+            premium="--premium" in sys.argv,
+            pages_recent=arg("--pages-recent", 0))
 
 
 if __name__ == "__main__":

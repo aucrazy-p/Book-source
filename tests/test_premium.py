@@ -144,15 +144,17 @@ class TestPremiumFilter(unittest.TestCase):
         self.assertEqual(out[0]["bookSourceName"], "新")
         self.assertEqual(meta["dropped_stale"], 1)
 
-    def test_mid_age_source_downgraded_not_dropped(self):
+    def test_mid_age_source_dropped_now(self):
+        """2026-12-07 用户拍板：阈值从 3 年收紧到 10 个月，2.5 年老源直接剔除。"""
         import time
         mid_ms = int((time.time() - 2.5 * 365 * 24 * 3600) * 1000)
         fresh = src("新", "https://a.com", lut=int(time.time() * 1000))
         mid = src("老源", "https://b.com", lut=mid_ms)
         out, meta = cyv.premium_filter([mid, fresh], log=lambda *_: None)
-        self.assertEqual(len(out), 2)
-        self.assertEqual(out[0]["bookSourceName"], "新", "老源应排到队尾")
-        self.assertEqual(meta["downgraded_age"], 1)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["bookSourceName"], "新")
+        self.assertEqual(meta["dropped_stale"], 1)
+        self.assertEqual(meta["downgraded_age"], 0, "降权档已取消")
 
     def test_dirty_timestamp_survives(self):
         dirty = [src("无时间", "https://a.com"),

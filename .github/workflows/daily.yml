@@ -71,10 +71,23 @@ jobs:
           path: runs/ci/premium_pool.jsonl
           key: ${{ steps.premium-cache.outputs.key }}
 
+      # ---- 20 页分页源缓存（用户 2026-12-07：大合集老源太多，改用前 20 页滚动新源）----
+      # 周级 key：前 20 页是滚动列表，每周重采一次拿新源；命中后 Python 侧重跑
+      # recent_page_filter（>10 个月剔除）保证规则即时生效。故意不设 restore-keys。
+      - name: Compute pages cache key
+        id: pages-cache
+        run: echo "key=pages-recent-$(date -u +%G-W%V)-v1" >> "$GITHUB_OUTPUT"
+
+      - name: Restore pages pool from cache
+        uses: actions/cache@v4
+        with:
+          path: runs/ci/pages_pool.jsonl
+          key: ${{ steps.pages-cache.outputs.key }}
+
       - name: Collect candidate sources from yiove
-        # 采集：按合集访问量取前 8 个 + 固定大合集精选源补给（--premium）。
-        # 大合集导出 89MB / 84s，缓存命中则跳过下载；限速 0.8s/请求。
-        run: python3 scripts/collect_yiove.py ci --collections 8 --pages 1 --premium
+        # 采集：按合集访问量取前 8 个 + 大合集精选（同样剔除 >10 个月）+ 20 页分页新源。
+        # 两批新源都前置并入候选池（用户 2026-12-07 拍板）。
+        run: python3 scripts/collect_yiove.py ci --collections 8 --pages 1 --premium --pages-recent 20
 
       - name: Download probe-kernel binary
         # Rust 四步探测内核（方案 §17.1）：搜索→详情→目录→正文真跑通 + L4 行为观测。
