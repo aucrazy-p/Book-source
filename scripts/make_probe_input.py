@@ -96,11 +96,26 @@ def sanitize_source_for_rust(source: dict):
     clean = dict(source)
     changes = []
 
-    # 1. 规则字段写成 list → 丢弃（list 不是合法规则体，留着必炸整批）
+    # 1. 规则字段：list → 丢弃；dict 内部非字符串子字段 → 紧凑 JSON 字符串。
+    # Rust 的规则结构体（SearchRule / ContentRule / …）每个子字段都是 Option<String>，
+    # deserialzie_rule_option 走 serde_json::from_value 不做标量归一，
+    # 哪怕一条 ruleContent.replaceRegex 写成 list 也会拖垮整批 Vec<SourceRec>。
     for key in RULE_FIELDS:
-        if isinstance(clean.get(key), list):
+        value = clean.get(key)
+        if isinstance(value, list):
             clean.pop(key, None)
             changes.append("%s:list→drop" % key)
+        elif isinstance(value, dict):
+            fixed = dict(value)
+            sub_changed = False
+            for sub_key, sub_value in fixed.items():
+                if sub_value is None or isinstance(sub_value, str):
+                    continue
+                fixed[sub_key] = _compact_json(sub_value)
+                sub_changed = True
+            if sub_changed:
+                clean[key] = fixed
+                changes.append("%s:子字段→str" % key)
 
     # 2. String 字段写成 dict/list/bool/number → 字符串
     for key in STRING_FIELDS:
@@ -147,8 +162,13 @@ def validate_probe_source(source: dict):
     """返回会导致 Rust 反序列化失败的字段清单；空列表表示安全。"""
     problems = []
     for key in RULE_FIELDS:
-        if isinstance(source.get(key), list):
+        value = source.get(key)
+        if isinstance(value, list):
             problems.append("%s 是 list" % key)
+        elif isinstance(value, dict):
+            for sub_key, sub_value in value.items():
+                if sub_value is not None and not isinstance(sub_value, str):
+                    problems.append("%s.%s 是 %s" % (key, sub_key, type(sub_value).__name__))
     for key in STRING_FIELDS:
         value = source.get(key)
         if value is not None and not isinstance(value, str):

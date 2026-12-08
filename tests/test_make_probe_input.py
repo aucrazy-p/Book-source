@@ -63,6 +63,25 @@ class SanitizeTests(unittest.TestCase):
         self.assertEqual(clean["ruleExplore"], rule)
         self.assertEqual(changes, [])
 
+    def test_validate_catches_rule_subfield_list(self):
+        """Rust 规则结构每个子字段都是 Option<String>，list 必炸整批。"""
+        dirty = base_source(ruleContent={
+            "content": "div.content@html",
+            "replaceRegex": [["<script.*?</script>", ""], ["记住本书.*?小说", ""]],
+        })
+        problems = mpi.validate_probe_source(dirty)
+        self.assertTrue(any("ruleContent.replaceRegex" in p for p in problems), problems)
+
+    def test_rule_subfield_non_string_normalized(self):
+        replacement = [["<script.*?</script>", ""], ["记住本书.*?小说", ""]]
+        dirty = base_source(ruleContent={"content": "div.content@html",
+                                          "replaceRegex": replacement})
+        clean, changes = mpi.sanitize_source_for_rust(dirty)
+        self.assertIsInstance(clean["ruleContent"]["replaceRegex"], str)
+        self.assertEqual(json.loads(clean["ruleContent"]["replaceRegex"]), replacement)
+        self.assertEqual(mpi.validate_probe_source(clean), [])
+        self.assertIn("ruleContent:子字段→str", changes)
+
     def test_header_dict_to_compact_json_string(self):
         clean, changes = mpi.sanitize_source_for_rust(
             base_source(header={"User-Agent": "Mozilla/5.0", "Cookie": "a=1"}))
@@ -97,6 +116,11 @@ class SanitizeTests(unittest.TestCase):
             ("9ae430dede42b8bb", "test", {"ruleExplore": [{"bookList": "div"}]}),
             ("5343bb604221583e", "UU看书", {"ruleExplore": [{"name": "a@text"}]}),
             ("b005dd342a8fb747", "八叉书库", {"ruleReview": ["a@text", "b@text"]}),
+            # 12-08 手动触发后新暴露：藏在规则 dict 内部的 list，拖垮整批 50 条
+            ("39a7ff093c5ff738", "规则内嵌list源", {"ruleContent": {
+                "content": "div.content@html",
+                "replaceRegex": [["<script.*?</script>", ""], ["记住本书.*?小说", ""]],
+            }}),
         ]
         for sid, name, extra in samples:
             with self.subTest(sid=sid):
