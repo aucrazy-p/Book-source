@@ -57,6 +57,114 @@ def extract_declared_hosts(source: dict) -> list:
     return found
 
 
+# ---------------------------------------------------------------------------
+# Rust BookSource 类型清洗（2026-12-08 事故修复）
+#
+# Rust 侧 probe-kernel 用 `serde_json::from_str::<Vec<SourceRec>>` 整体解析输入。
+# 只要任意一条 source 的字段类型不匹配（实测 ruleExplore / ruleReview 写成 list），
+# 整批解析失败 → fallback 到 `Vec<BookSource>` → 50 条真实源被当成空书源，
+# 探测 50/50 builder error，workflow 却仍然 success。
+#
+# 这里在写出前按 Rust 结构约定清洗 + 校验，绝不让脏类型流到 Rust 触发静默降级。
+# 规则字段 deserialize_rule_option 只接受 null / JSON字符串 / object，list 必失败。
+RULE_FIELDS = (
+    "ruleSearch", "ruleExplore", "ruleBookInfo", "ruleToc", "ruleContent", "ruleReview",
+)
+# Option<String> 字段：Rust normalize_string_fields 会兜底，但 Python 侧先归一，
+# 保证 SourceRec 一次解析成功，不走 fallback。
+STRING_FIELDS = (
+    "bookSourceName", "bookSourceGroup", "bookSourceUrl", "bookSourceComment",
+    "bookUrlPattern", "jsLib", "concurrentRate", "header", "loginUrl", "loginUi",
+    "loginCheckJs", "coverDecodeJs", "exploreUrl", "exploreScreen", "searchUrl",
+    "variableComment", "ruleSearchUrl", "ruleFindUrl", "httpUserAgent",
+)
+BOOL_FIELDS = ("enabled", "enabledExplore", "enabledCookieJar", "loadWithBaseUrl", "singleUrl")
+INT_FIELDS = ("bookSourceType", "customOrder", "weight")
+I64_FIELDS = ("lastUpdateTime", "respondTime")
+
+
+def _compact_json(value) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def sanitize_source_for_rust(source: dict):
+    """把书源清洗成 Rust BookSource 可反序列化的形态。
+
+    返回 (clean, changes)，clean 是浅拷贝，changes 是 "字段:原类型→动作" 列表。
+    语义对齐 legado Gson：非字符串标量/对象→紧凑 JSON 字符串；非法规则 list 丢弃。
+    """
+    clean = dict(source)
+    changes = []
+
+    # 1. 规则字段写成 list → 丢弃（list 不是合法规则体，留着必炸整批）
+    for key in RULE_FIELDS:
+        if isinstance(clean.get(key), list):
+            clean.pop(key, None)
+            changes.append("%s:list→drop" % key)
+
+    # 2. String 字段写成 dict/list/bool/number → 字符串
+    for key in STRING_FIELDS:
+        value = clean.get(key)
+        if value is None or isinstance(value, str):
+            continue
+        if isinstance(value, (dict, list)):
+            clean[key] = _compact_json(value)
+            changes.append("%s:%s→str" % (key, type(value).__name__))
+        elif isinstance(value, bool):
+            clean[key] = "true" if value else "false"
+            changes.append("%s:bool→str" % key)
+        elif isinstance(value, (int, float)):
+            clean[key] = str(value)
+            changes.append("%s:num→str" % key)
+
+    # 3. bool 字段写成 "true"/"false" 字符串 → 真 bool
+    for key in BOOL_FIELDS:
+        value = clean.get(key)
+        if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+            clean[key] = value.strip().lower() == "true"
+            changes.append("%s:str→bool" % key)
+        elif isinstance(value, (dict, list)):
+            clean.pop(key, None)
+            changes.append("%s:bad→drop" % key)
+
+    # 4. 数值字段写成数字字符串 → int；容器/布尔 → 丢弃
+    for keys, label in ((INT_FIELDS, "int"), (I64_FIELDS, "i64")):
+        for key in keys:
+            value = clean.get(key)
+            if value is None:
+                continue
+            if isinstance(value, str) and value.strip().lstrip("-").isdigit():
+                clean[key] = int(value.strip())
+                changes.append("%s:str→%s" % (key, label))
+            elif isinstance(value, (dict, list, bool, float)):
+                clean.pop(key, None)
+                changes.append("%s:bad→drop" % key)
+
+    return clean, changes
+
+
+def validate_probe_source(source: dict):
+    """返回会导致 Rust 反序列化失败的字段清单；空列表表示安全。"""
+    problems = []
+    for key in RULE_FIELDS:
+        if isinstance(source.get(key), list):
+            problems.append("%s 是 list" % key)
+    for key in STRING_FIELDS:
+        value = source.get(key)
+        if value is not None and not isinstance(value, str):
+            problems.append("%s 是 %s" % (key, type(value).__name__))
+    for key in BOOL_FIELDS:
+        value = source.get(key)
+        if value is not None and not isinstance(value, bool):
+            problems.append("%s 不是 bool" % key)
+    for keys in (INT_FIELDS, I64_FIELDS):
+        for key in keys:
+            value = source.get(key)
+            if value is not None and (not isinstance(value, int) or isinstance(value, bool)):
+                problems.append("%s 不是 int" % key)
+    return problems
+
+
 def copy_host_policy(run_d: str) -> bool:
     """复制 conf/host_policy.json 到 runs/<run_id>/，供容器 --host-policy 读取。"""
     src = os.path.join(ROOT, "conf", "host_policy.json")
@@ -75,17 +183,41 @@ def main():
     d = run_dir(run_id)
     targets = load_jsonl(os.path.join(d, "targets.jsonl"))
     rows = []
+    skipped = []
+    n_cleaned = 0
     for t in targets:
         source = t.get("source")
         if not source or not source.get("searchUrl"):
             continue
+        clean, changes = sanitize_source_for_rust(source)
+        problems = validate_probe_source(clean)
+        if problems:
+            # 清洗不掉说明出现了新类型，宁可丢这一条，也不能让整批被 Rust 静默降级。
+            skipped.append((t.get("source_id", "?"), problems))
+            continue
+        if changes:
+            n_cleaned += 1
+            print("[类型清洗] %s %s" % (t["source_id"], ",".join(changes)))
         rows.append({
             "source_id": t["source_id"],
             "content_hash": t.get("content_hash", ""),
-            "declared_hosts": extract_declared_hosts(source),
+            "declared_hosts": extract_declared_hosts(clean),
             "is_new": bool(t.get("is_new", False)),
-            "source": source,
+            "source": clean,
         })
+    if skipped:
+        print("[脏源跳过] %d 条：" % len(skipped))
+        for sid, problems in skipped[:10]:
+            print("  %s %s" % (sid, "; ".join(problems)))
+
+    # 最终防线：写出前再全量校验一次。清洗后仍非法 → 直接抛错让 workflow 变红，
+    # 绝不让 Rust 走 fallback 假装成功（2026-12-08 就是被绿灯骗过去的）。
+    for r in rows:
+        problems = validate_probe_source(r["source"])
+        if problems:
+            raise RuntimeError("probe_input 清洗后仍有非法字段 %s: %s"
+                               % (r["source_id"], "; ".join(problems)))
+
     # Rust CLI 第一步用 serde_json::from_str::<Vec<SourceRec>> 整体解析，
     # 只接受 JSON 数组，不接受 JSONL（逐行 map）。必须输出数组格式，否则报
     # "invalid type: map, expected a sequence"。
@@ -96,7 +228,8 @@ def main():
                    if any(h.endswith(s) for s in HOSTED_SUFFIXES))
     n_empty = sum(1 for r in rows if not r["declared_hosts"])
     n_new = sum(1 for r in rows if r["is_new"])
-    print("[Rust输入] %d 条 → %s" % (len(rows), os.path.join(d, "probe_input.json")))
+    print("[Rust输入] %d 条 → %s（类型清洗 %d 条 / 脏源跳过 %d 条）"
+          % (len(rows), os.path.join(d, "probe_input.json"), n_cleaned, len(skipped)))
     print("[出口白名单] 声明域提取失败 %d 条 / 托管域 host %d 个 / 新源(强制observe) %d 条 / 策略文件复制=%s"
           % (n_empty, n_hosted, n_new, "OK" if copied else "缺失"))
 
