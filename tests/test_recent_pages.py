@@ -67,7 +67,7 @@ class TestRecentPageFilter(unittest.TestCase):
 
 
 class TestFetchRecentPages(unittest.TestCase):
-    """20 页采集 URL 拼接与降级。"""
+    """分页采集 URL 拼接与降级（2026-12-11 改并行，仍须保序）。"""
 
     def test_urls_are_1_to_20_and_tagged(self):
         calls = []
@@ -80,10 +80,13 @@ class TestFetchRecentPages(unittest.TestCase):
         with mock.patch.object(cyv, "get_json", side_effect=fake_get):
             rows, meta = cyv.fetch_recent_pages(pages=20)
         expected = [cyv.PAGE_IMPORT + "/%d-50" % p for p in range(1, 21)]
-        self.assertEqual(calls, expected)
-        self.assertEqual(len(rows), 20)
+        # 并发拉取，调用到达顺序不保证；URL 集合必须完整
+        self.assertEqual(sorted(calls), sorted(expected))
+        # 结果必须按页号顺序，保证候选池内顺序可复现
+        self.assertEqual([s["bookSourceName"] for s in rows], ["p%d" % p for p in range(1, 21)])
         self.assertTrue(all(s.get("_upstream") == "yiove:pages" for s in rows))
         self.assertTrue(all(s.get("_is_valid") is True for s in rows))
+        self.assertEqual(meta["workers"], 5)
 
     def test_single_page_failure_skipped(self):
         def fake_get(url, **kw):
@@ -96,6 +99,7 @@ class TestFetchRecentPages(unittest.TestCase):
             rows, meta = cyv.fetch_recent_pages(pages=5)
         self.assertEqual(len(rows), 4)
         self.assertEqual(meta["failed_pages"], 1)
+        self.assertEqual([s["bookSourceName"] for s in rows], ["p1", "p2", "p4", "p5"])
 
 
 class TestMergePages(unittest.TestCase):
@@ -160,11 +164,13 @@ class TestWorkflowWiring(unittest.TestCase):
         cls.text = open(p, encoding="utf-8").read()
 
     def test_collect_has_both_flags(self):
-        self.assertIn("--pages-recent 20", self.text)
+        self.assertIn("--pages-recent 5", self.text)
         self.assertIn("--premium", self.text)
 
-    def test_pages_cache_key_weekly(self):
-        self.assertIn("pages-recent-$(date -u +%G-W%V)-v1", self.text)
+    def test_pages_cache_key_daily(self):
+        # 2026-12-11 改日级：每天重抓，避免一周 196 条 4 天耗尽后只啃 premium 老源
+        self.assertIn("pages-recent-$(date -u +%Y-%m-%d)-v1", self.text)
+        self.assertNotIn("%G-W%V", self.text)
         self.assertIn("runs/ci/pages_pool.jsonl", self.text)
 
 

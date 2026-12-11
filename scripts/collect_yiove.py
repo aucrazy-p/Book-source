@@ -22,6 +22,7 @@ import os
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from urllib.error import HTTPError
 from urllib.request import Request
@@ -411,18 +412,36 @@ def recent_page_filter(sources, log=print):
     return kept, meta
 
 
-def fetch_recent_pages(pages=SOURCE_PAGES, log=print):
+def fetch_recent_pages(pages=SOURCE_PAGES, log=print, workers=5):
     """采 yiove 单源分页 1..pages，每页 50 条，失败页跳过不中断。
+
+    并发拉取（用户 2026-12-11 定：分页源改为日更前 5 页）。串行时单页实测
+    可达 100s+，5 页串行会撑爆 job；并发后**按页号顺序合并**，保证去重结果
+    与串行一致、可复现。workers=1 时退化为原串行行为。
 
     返回 (sources, meta)；每条打 _upstream=yiove:pages / _is_valid=True。
     """
     meta = {"kind": "pages", "pages": pages, "fetched": 0, "failed_pages": 0,
-            "errors": []}
+            "errors": [], "workers": 0}
+
+    def _fetch_one(p):
+        return p, get_json("%s/%d-50" % (PAGE_IMPORT, p))
+
+    n_workers = max(1, min(int(workers or 1), pages))
+    meta["workers"] = n_workers
+    results = {}
+    if n_workers == 1:
+        for page, (obj, fetch_meta) in map(_fetch_one, range(1, pages + 1)):
+            results[page] = (obj, fetch_meta)
+    else:
+        with ThreadPoolExecutor(max_workers=n_workers) as ex:
+            for page, (obj, fetch_meta) in ex.map(_fetch_one, range(1, pages + 1)):
+                results[page] = (obj, fetch_meta)
+
     out = []
     seen = set()
     for p in range(1, pages + 1):
-        url = "%s/%d-50" % (PAGE_IMPORT, p)
-        obj, fetch_meta = get_json(url)
+        obj, fetch_meta = results.get(p, (None, {"error": "未执行"}))
         n = len(obj) if isinstance(obj, list) else 0
         if not isinstance(obj, list):
             meta["failed_pages"] += 1

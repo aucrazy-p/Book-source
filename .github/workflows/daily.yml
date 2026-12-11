@@ -71,12 +71,14 @@ jobs:
           path: runs/ci/premium_pool.jsonl
           key: ${{ steps.premium-cache.outputs.key }}
 
-      # ---- 20 页分页源缓存（用户 2026-12-07：大合集老源太多，改用前 20 页滚动新源）----
-      # 周级 key：前 20 页是滚动列表，每周重采一次拿新源；命中后 Python 侧重跑
-      # recent_page_filter（>10 个月剔除）保证规则即时生效。故意不设 restore-keys。
+      # ---- 分页源缓存（用户 2026-12-07 引入；2026-12-11 改为日更前 5 页）----
+      # 日级 key：每天重采一次，保证每天队头都有新源可探。原来周级 20 页时，
+      # 一周只有 196 条可用候选，4 天被探测吃光，余下几天只能啃 premium 老源。
+      # 命中后 Python 侧重跑 recent_page_filter（>10 个月剔除）保证规则即时生效。
+      # 同样不做前缀匹配兜底。
       - name: Compute pages cache key
         id: pages-cache
-        run: echo "key=pages-recent-$(date -u +%G-W%V)-v1" >> "$GITHUB_OUTPUT"
+        run: echo "key=pages-recent-$(date -u +%Y-%m-%d)-v1" >> "$GITHUB_OUTPUT"
 
       - name: Restore pages pool from cache
         uses: actions/cache@v4
@@ -85,9 +87,11 @@ jobs:
           key: ${{ steps.pages-cache.outputs.key }}
 
       - name: Collect candidate sources from yiove
-        # 采集：按合集访问量取前 8 个 + 大合集精选（同样剔除 >10 个月）+ 20 页分页新源。
+        # 采集：按合集访问量取前 8 个 + 大合集精选（同样剔除 >10 个月）+ 前 5 页分页新源。
         # 两批新源都前置并入候选池（用户 2026-12-07 拍板）。
-        run: python3 scripts/collect_yiove.py ci --collections 8 --pages 1 --premium --pages-recent 20
+        # 2026-12-11：20 页 → 前 5 页。实测 6 页样本筛后 158 条中 108 条全新，
+        # 且分页非纯倒序（筛后仅 42 条为本月），抓 20 页大半在重复采旧源。
+        run: python3 scripts/collect_yiove.py ci --collections 8 --pages 1 --premium --pages-recent 5
 
       - name: Download probe-kernel binary
         # Rust 四步探测内核（方案 §17.1）：搜索→详情→目录→正文真跑通 + L4 行为观测。
