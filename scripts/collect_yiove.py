@@ -648,7 +648,10 @@ def collect(run_id, n_cols, n_single, pages, premium=False, pages_recent=0):
 
     # 1) 合集列表 → 取高访问量的前 n_cols 个
     col_items = []
-    for p in range(1, pages + 1):
+    # n_cols<=0 表示用户 2026-12-12 停用 yiove 合集采集（源全过期）：列表都不请求。
+    for p in range(1, pages + 1 if n_cols > 0 else 1):
+        if n_cols <= 0:
+            break
         obj, meta = get_json("%s?page=%d&page_size=20" % (COLS, p))
         if obj and isinstance(obj.get("items"), list):
             col_items.extend(obj["items"])
@@ -701,33 +704,13 @@ def collect(run_id, n_cols, n_single, pages, premium=False, pages_recent=0):
     sources = list(merged.values())
     strategy = "top_collections_by_view_total"
 
-    # 精品源补给（--premium）：从固定大合集筛出的精选源并入候选池。
-    # 优先读 Actions cache 落盘的 premium_pool.jsonl；缺失才联网下载并落盘。
-    # 任何失败都降级（返回 []），常规采集照常，不成为 daily 单点故障。
+    # 精品源补给（--premium）：用户 2026-12-12 拍板彻底停用。
+    # 实测 2742 条候选 → 207 条进探测 → 1 条入池 = 0.5% 通过率，
+    # 却要每天占一个 89MB 缓存槽并全量重筛；yck backlog 每天 3000+ 条新候选，
+    # 50 条探测配额根本轮不到它。premium_filter 等函数保留（有测试覆盖），
+    # 只断开这个调用点 —— 哪天要恢复，删掉这个 if 块即可。
     if premium:
-        premium_sources = load_premium_pool(premium_path)
-        if premium_sources:
-            # 缓存命中也重跑一遍 premium_filter：周缓存里可能是旧规则筛出的源，
-            # 新筛选（擦边/换皮/超期）应即时生效，不等下周 key 变化。函数幂等。
-            cached_count = len(premium_sources)
-            premium_sources, cached_filter_meta = premium_filter(premium_sources)
-            pmeta = {"kind": "premium_cache", "path": premium_path,
-                     "count": cached_count, "from_cache": True,
-                     "refilter": cached_filter_meta}
-            print("[premium] 命中缓存 %d 条（重筛后 %d 条）→ %s"
-                  % (cached_count, len(premium_sources), premium_path))
-        else:
-            premium_sources, pmeta = fetch_premium_collection()
-            if premium_sources:
-                from lib import dump_jsonl
-                dump_jsonl(premium_path, premium_sources)
-                print("[premium] 大合集结果落盘 %d 条 → %s"
-                      % (len(premium_sources), premium_path))
-        provenance.append(pmeta)
-        if premium_sources:
-            sources, merge_meta = merge_premium_pool(sources, premium_sources)
-            provenance.append(merge_meta)
-            strategy += "+premium"
+        print("[premium] 已停用（用户 2026-12-12 决定），本轮不读取大合集")
 
     # 20 页分页源补给（用户 2026-12-07）：与 premium 并存，两批都前置并入。
     # 周级缓存 key 由 workflow 注入；命中缓存仍重跑 recent_page_filter，
@@ -759,18 +742,6 @@ def collect(run_id, n_cols, n_single, pages, premium=False, pages_recent=0):
             provenance.append(pages_merge_meta)
             strategy += "+pages"
 
-    if not sources:
-        # 上游全失败（如 CI 机房 IP 被 403）：回退种子，保证池不空转、流程能跑通。
-        seed_sources, seed_meta = load_seed()
-        provenance.append(seed_meta)
-        if seed_sources:
-            sources = seed_sources
-            strategy = "seed_fallback"
-            print("[采集] 上游 0 条 → 回退种子 %d 条（采于 %s）"
-                  % (len(sources), seed_meta.get("collected_at", "?")))
-        else:
-            print("[采集] 上游 0 条，且种子不可用：%s" % seed_meta.get("error", "未知"))
-
     # 3) 按 source_id 去重：合并同站换皮包（与第 1 步的 URL 精确去重是两回事）
     n_before = len(sources)
     sources, dup_dropped = dedupe_by_source_id(sources)
@@ -792,6 +763,19 @@ def collect(run_id, n_cols, n_single, pages, premium=False, pages_recent=0):
     provenance.append(yck_meta)
     if yck_meta.get("added"):
         strategy += "+yck_baseline"
+
+    # 6) 所有来源都空才回退种子。原逻辑在 yiove 采集后立刻兜底，但 2026-12-12
+    #    起 yiove 合集/pages 已停用，那时 sources 必为空 → 会天天误触发种子。
+    if not sources:
+        seed_sources, seed_meta = load_seed()
+        provenance.append(seed_meta)
+        if seed_sources:
+            sources = seed_sources
+            strategy = "seed_fallback"
+            print("[采集] 全部来源 0 条 → 回退种子 %d 条（采于 %s）"
+                  % (len(sources), seed_meta.get("collected_at", "?")))
+        else:
+            print("[采集] 全部来源 0 条，且种子不可用：%s" % seed_meta.get("error", "未知"))
 
     payload = {
         "run_id": run_id,

@@ -109,12 +109,14 @@ class TestWorkflowDailyRefresh(unittest.TestCase):
         p = os.path.join(ROOT, ".github", "workflows", "daily.yml")
         cls.text = open(p, encoding="utf-8").read()
 
-    def test_pages_five_and_daily_key(self):
-        self.assertIn("--pages-recent 5", self.text)
-        self.assertIn("pages-recent-$(date -u +%Y-%m-%d)-v1", self.text)
+    def test_pages_disabled(self):
+        """pages 已停用（2026-12-12）：命令传 --pages-recent 0，日级缓存 key 不得回潮。"""
+        self.assertIn("--pages-recent 0", self.text)
+        self.assertNotIn("pages-recent-$(date -u +%Y-%m-%d)-v1", self.text)
 
-    def test_premium_cache_key_untouched(self):
-        self.assertIn("premium-df898047-f6f3-4437-93c6-147edc8559b3-v1", self.text)
+    def test_premium_cache_key_removed(self):
+        """premium 已停用（2026-12-12），缓存 key 不得存在于 workflow。"""
+        self.assertNotIn("premium-df898047-f6f3-4437-93c6-147edc8559b3-v1", self.text)
 
 
 if __name__ == "__main__":

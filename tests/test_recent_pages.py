@@ -163,15 +163,18 @@ class TestWorkflowWiring(unittest.TestCase):
         p = os.path.join(ROOT, ".github", "workflows", "daily.yml")
         cls.text = open(p, encoding="utf-8").read()
 
-    def test_collect_has_both_flags(self):
-        self.assertIn("--pages-recent 5", self.text)
-        self.assertIn("--premium", self.text)
+    def test_collect_flags_after_disable(self):
+        """2026-12-12 用户停用 premium 与 pages：两个参数都必须为关闭态。"""
+        self.assertIn("--pages-recent 0", self.text)
+        self.assertIn("--collections 0", self.text)
+        for line in self.text.splitlines():
+            if line.strip().startswith("run: python3 scripts/collect_yiove.py"):
+                self.assertNotIn("--premium", line)
 
-    def test_pages_cache_key_daily(self):
-        # 2026-12-11 改日级：每天重抓，避免一周 196 条 4 天耗尽后只啃 premium 老源
-        self.assertIn("pages-recent-$(date -u +%Y-%m-%d)-v1", self.text)
-        self.assertNotIn("%G-W%V", self.text)
-        self.assertIn("runs/ci/pages_pool.jsonl", self.text)
+    def test_pages_cache_removed(self):
+        """pages 停用后缓存步骤一并删除：既无 key 也无缓存路径。"""
+        self.assertNotIn("pages-recent-", self.text)
+        self.assertNotIn("runs/ci/pages_pool.jsonl", self.text)
 
 
 if __name__ == "__main__":

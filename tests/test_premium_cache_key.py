@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
-"""premium 大合集缓存 key 回归锁（用户 2026-11-27 定：一次下载，不重复采集）。
+"""premium 大合集停用锁（用户 2026-12-12 拍板：彻底剔除该源）。
 
-防止有人把固定 key 改回周级（date +%G-W%V）——那样每周会重下 89MB。
-daily 每天 restore 缓存即算访问，GitHub 的「7 天未访问才删」规则不会触发，
-所以固定 key 可永久复用；真要拿上游新版，手动升 -v2。
+背景：premium 实测 2742 条候选 → 207 条进探测 → 仅 1 条入池（0.5% 通过率），
+却每天占一个 89MB Action cache 槽 + 一次全量重筛；yck backlog 每天给 3000+
+条新候选，50 条探测配额根本轮不到它。
+
+本测试防止有人把 premium 的缓存步骤、--premium 参数、premium_pool.jsonl
+读回路径重新加回 workflow —— 那等于白烧流量和缓存配额。
 
 运行：python -m unittest tests.test_premium_cache_key -v
 """
@@ -12,43 +15,36 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKFLOW = os.path.join(ROOT, ".github", "workflows", "daily.yml")
+COLLECT = os.path.join(ROOT, "scripts", "collect_yiove.py")
 
 
-class TestPremiumCacheKey(unittest.TestCase):
+class TestPremiumDisabled(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         with open(WORKFLOW, encoding="utf-8") as f:
-            cls.text = f.read()
+            cls.workflow = f.read()
+        with open(COLLECT, encoding="utf-8") as f:
+            cls.collect = f.read()
 
-    def _key_line(self):
-        for line in self.text.splitlines():
-            if "key=premium-" in line and "GITHUB_OUTPUT" in line:
-                return line
-        self.fail("daily.yml 未找到 premium cache key 赋值行")
+    def test_no_premium_cache_key(self):
+        self.assertNotIn("key=premium-", self.workflow,
+                         "premium 缓存 key 已停用，不得再加回 workflow")
 
-    def test_key_is_fixed_version(self):
-        """key 必须是固定版本号，形如 premium-<uuid>-v1。"""
-        line = self._key_line()
-        self.assertIn("premium-df898047-f6f3-4437-93c6-147edc8559b3-v1", line,
-                      "premium key 必须是固定版本号（当前行：%s）" % line.strip())
+    def test_no_premium_restore_step(self):
+        self.assertNotIn("Restore premium pool from cache", self.workflow,
+                         "premium 缓存恢复步骤已删除，不得再加回 workflow")
 
-    def test_key_has_no_weekly_rotation(self):
-        """禁止任何 date/周数表达式回退——那会导致每周重下 89MB。"""
-        line = self._key_line()
-        for banned in ("$(date", "%G-W%V", "date -u"):
-            self.assertNotIn(banned, line,
-                             "premium key 不得含周级表达式 %s（当前行：%s）"
-                             % (banned, line.strip()))
+    def test_no_premium_flag_in_collect_command(self):
+        """只看实际命令，注释里提到 --premium 不算（历史说明可能保留字样）。"""
+        for line in self.workflow.splitlines():
+            if line.strip().startswith("python3 scripts/collect_yiove.py"):
+                self.assertNotIn("--premium", line, "采集命令不得再传 --premium")
 
-    def test_no_restore_keys(self):
-        """premium cache 步骤不得设 restore-keys（前缀命中会破坏版本升级语义）。"""
-        seg = self.text.split("Restore premium pool from cache", 1)[1].split("20 页分页源缓存", 1)[0]
-        self.assertNotIn("restore-keys", seg,
-                         "premium cache 步骤不得设 restore-keys")
-
-    def test_cache_path_unchanged(self):
-        """缓存路径仍是 premium_pool.jsonl（collect_yiove.py 读取路径）。"""
-        self.assertIn("path: runs/ci/premium_pool.jsonl", self.text)
+    def test_collect_ignores_premium_flag(self):
+        """即使有人手动传 --premium，collect() 也只打日志、不读大合集。"""
+        self.assertIn("已停用", self.collect)
+        self.assertNotIn("load_premium_pool(premium_path)", self.collect,
+                         "premium 调用点已断开，不得恢复读取 premium_pool.jsonl")
 
 
 if __name__ == "__main__":

@@ -54,38 +54,14 @@ jobs:
           workflow_conclusion: success
           if_no_artifact_found: warn
 
-      # ---- 精品源补给缓存（大合集 89MB 只下第一次，之后永久复用）----
-      # key 固定版本号：候选 8000+ 条筛 66 个足够，无需每周重扫。
-      # daily 每天 restore 即算访问，刷新 GitHub 的 7 天未访问删除计时器 → 缓存不回收。
-      # 命中缓存时 collect_yiove.py 的 load_premium_pool 直接读，重筛后并入候选（规则更新即时生效）。
-      # 要拿上游新版大合集：把下面 key 的 -v1 手动升到 -v2 触发一次重下。
-      - name: Compute premium cache key
-        id: premium-cache
-        # 固定 key，不含 date/周数，否则每周失效重下（用户 2026-11-27 定：一次下载即可）。
-        # 故意不设 restore-keys：前缀匹配可能命中旧版本缓存。
-        run: echo "key=premium-df898047-f6f3-4437-93c6-147edc8559b3-v1" >> "$GITHUB_OUTPUT"
-
-      - name: Restore premium pool from cache
-        uses: actions/cache@v4
-        with:
-          path: runs/ci/premium_pool.jsonl
-          key: ${{ steps.premium-cache.outputs.key }}
-
-      # ---- 分页源缓存（用户 2026-12-07 引入；2026-12-11 改为日更前 5 页）----
-      # 日级 key：每天重采一次，保证每天队头都有新源可探。原来周级 20 页时，
-      # 一周只有 196 条可用候选，4 天被探测吃光，余下几天只能啃 premium 老源。
-      # 命中后 Python 侧重跑 recent_page_filter（>10 个月剔除）保证规则即时生效。
-      # 同样不做前缀匹配兜底。
-      - name: Compute pages cache key
-        id: pages-cache
-        run: echo "key=pages-recent-$(date -u +%Y-%m-%d)-v1" >> "$GITHUB_OUTPUT"
-
-      - name: Restore pages pool from cache
-        uses: actions/cache@v4
-        with:
-          path: runs/ci/pages_pool.jsonl
-          key: ${{ steps.pages-cache.outputs.key }}
-
+      # ---- premium 大合集补给：用户 2026-12-12 拍板彻底停用 ----
+      # 实测：2742 条候选 / 207 条进探测 / 仅 1 条入池 = 0.5% 通过率，
+      # 却每天占一个 89MB 缓存槽 + 一次全量重筛。yck backlog 每天给 3000+ 条新候选，
+      # 50 条探测配额根本轮不到它。缓存步骤与 --premium 参数一并移除。
+      # ---- 分页源（pages）缓存：用户 2026-12-12 拍板停用 ----
+      # pages = yiove 同一站的合集列表第 2 页起（index.html?page=N），日更前 5 页。
+      # 实测日重复率 92.7%（193 条里 179 条昨天就有）、通过率 6%、候选池已饱和
+      # （83 条里 82 条扫过），每天真新增约 14 条且全被筛掉。缓存步骤一并移除。
       # ---- yck 库存补源（用户 2026-12-12 定：跟随 daily，不单独跑一次性任务）----
       # 背景：yck 前两页 200 个合集是 2026 全年库存（第 3 页起就是 2025/2024 老包），
       # 站点每天只新增 0~2 个合集 → 日采毫无意义，正确做法是按额度分批消化库存。
@@ -112,12 +88,13 @@ jobs:
           python3 scripts/collect_yckceo.py backlog --pages 2 --quota 6000 --max-packs 12 \
             --out runs/ci/yck_backlog.json
 
-      - name: Collect candidate sources from yiove
-        # 采集：按合集访问量取前 8 个 + 大合集精选（同样剔除 >10 个月）+ 前 5 页分页新源。
-        # 两批新源都前置并入候选池（用户 2026-12-07 拍板）。
-        # 2026-12-11：20 页 → 前 5 页。实测 6 页样本筛后 158 条中 108 条全新，
-        # 且分页非纯倒序（筛后仅 42 条为本月），抓 20 页大半在重复采旧源。
-        run: python3 scripts/collect_yiove.py ci --collections 8 --pages 1 --premium --pages-recent 5
+      - name: Collect and merge sources (yck only, yiove disabled)
+        # 2026-12-12 用户拍板：yiove 侧全部停用。
+        #   --collections 0  → 不取 top 合集（源全过期，2~3 年前的老包）
+        #   --pages-recent 0 → 不取分页源（日重复率 92.7%，通过率 6%，已饱和）
+        # 这一步现在只做两件事：把 yck fresh/backlog 两批并入 + 合静态 baseline，
+        # 产 sources_snapshot.json 给 normalize。脚本本身必须留着（合并逻辑在这）。
+        run: python3 scripts/collect_yiove.py ci --collections 0 --pages 1 --pages-recent 0
 
       - name: Download probe-kernel binary
         # Rust 四步探测内核（方案 §17.1）：搜索→详情→目录→正文真跑通 + L4 行为观测。
