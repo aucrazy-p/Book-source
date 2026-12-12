@@ -93,11 +93,18 @@ jobs:
       # fresh 先跑（第 1 页新合集，排候选最前），backlog 后跑（会自然跳过 fresh 抓过的）。
       # 站点是灰产站 + 有间歇性 TLS 断连：全程 continue-on-error，抓不到就当没新源，
       # 绝不弄红每日任务。seen.json 幂等，失败包下轮自动重试。
-      - name: Collect yck fresh (page-1 new collections)
+      # fresh 只在周一跑（用户 2026-12-12 定：周更口径），手动触发时也跑（方便验证）。
+      # 每天都跑会把第 1 页 100 个存量大包当成"新包"扫光，额度从 6000 翻到 1.2 万，
+      # 等于把 backlog 的活抢了还多耗一倍流量。
+      - name: Collect yck fresh (Mon only / manual)
         continue-on-error: true
         run: |
-          python3 scripts/collect_yckceo.py fresh --pages 1 --limit 20 \
-            --out runs/ci/yck_fresh.json
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$(date -u +%u)" = "1" ]; then
+            python3 scripts/collect_yckceo.py fresh --pages 1 --limit 20 \
+              --out runs/ci/yck_fresh.json
+          else
+            echo "非周一（UTC 星期 $(date -u +%u)）且非手动触发 → 跳过 fresh"
+          fi
 
       - name: Collect yck backlog (6000-source quota)
         continue-on-error: true

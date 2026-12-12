@@ -82,6 +82,24 @@ def source_id(url):
     return hashlib.sha256(normalize_url(url).encode("utf-8")).hexdigest()[:16]
 
 
+# 候选层级权重（用户 2026-12-12 定）：越小越先探。唯一真值，06_pool 排序与
+# collect_yiove 去重时的层级升级都读这里，避免两处常量漂移。
+# 依据各来源历史通过率：yck 11.9% >> pages 6% > other 1.2% > premium 0.5%。
+TIER_RANK = {
+    "fresh": 0,      # 本周新合集：还没失效，通过率最高
+    "backlog": 1,    # 2026 库存包（按日期新→下载量高依次消化）
+    "pages": 2,      # yiove 日更前 5 页
+    "baseline": 3,   # 老静态基线
+    "other": 4,      # yiove 普通合集 / 种子
+    "premium": 9,    # 大合集精选：0.5% 通过率，垫底兜底
+}
+
+
+def tier_rank(tier):
+    """层级 → 权重；未知层级按 other 处理。"""
+    return TIER_RANK.get(str(tier or "other"), TIER_RANK["other"])
+
+
 CONTENT_FIELDS = (
     "ruleSearch", "ruleBookInfo", "ruleToc", "ruleContent",
     "searchUrl", "exploreUrl", "header", "jsLib", "ruleExplore",

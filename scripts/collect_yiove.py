@@ -31,7 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 from lib import (SYSTEM_OPENER, UA, content_hash, decode_body, dump_json,
-                 extract_domain, run_dir, source_id)
+                 extract_domain, run_dir, source_id, tier_rank)
 
 # 候选种子兜底：上游采集全失败（如 GitHub Actions 机房 IP 被 yiove 403）时，
 # 用上次成功快照的 gzip 种子继续跑，避免池空转。种子只做兜底，正常采集优先。
@@ -217,9 +217,9 @@ def merge_yck_daily(sources, run_dir_path=None, log=print):
     """
     d = run_dir_path or run_dir("ci")
     meta = {"kind": "yck_daily", "at": datetime.now(timezone.utc).isoformat(),
-            "files": [], "added": 0, "overlap": 0, "by_tier": {}}
-    seen = {source_id(s.get("bookSourceUrl") or "") for s in sources}
+            "files": [], "added": 0, "overlap": 0, "upgraded": 0, "by_tier": {}}
     out = list(sources)
+    idx = {source_id(s.get("bookSourceUrl") or ""): i for i, s in enumerate(out)}
 
     for tier in YCK_DAILY_TIERS:
         path = os.path.join(d, "yck_%s.json" % tier)
@@ -240,12 +240,19 @@ def merge_yck_daily(sources, run_dir_path=None, log=print):
             key = source_id(s.get("bookSourceUrl") or "")
             if not key:
                 continue
-            if key in seen:
+            if key in idx:
+                # 已在候选里：不新增，但层级按「更优先者」升级。
+                # 否则先入库的旧 tier（如 baseline/pages）会把 fresh/backlog 的
+                # 优先级吃掉，等于排序白做。
                 meta["overlap"] += 1
+                i = idx[key]
+                if tier_rank(tier) < tier_rank(out[i].get("_tier")):
+                    out[i] = dict(out[i], _tier=tier)
+                    meta["upgraded"] += 1
                 continue
-            seen.add(key)
             s = dict(s)
             s["_tier"] = tier
+            idx[key] = len(out)
             out.append(s)
             added += 1
         meta["by_tier"][tier] = added
@@ -771,18 +778,20 @@ def collect(run_id, n_cols, n_single, pages, premium=False, pages_recent=0):
                        "after": len(sources), "dropped": len(dup_dropped),
                        "samples": [ev for _, ev in dup_dropped[:10]]})
 
-    # 4) 合并 yckceo 静态基线（本地文件，不联网；缺失则自动跳过）
-    sources, yck_meta = merge_yck_baseline(sources)
-    provenance.append(yck_meta)
-    if yck_meta.get("added"):
-        strategy += "+yck_baseline"
-
-    # 5) 合并 yck daily 两层（fresh 周新包 / backlog 库存包），带 _tier 供排序
+    # 4) 合并 yck daily 两层（fresh 周新包 / backlog 库存包），带 _tier 供排序
+    #    必须在静态基线之前合：基线是同一批第 1 页合集的旧快照，重叠度高，
+    #    先合 daily 才能让 fresh/backlog 的 tier 不被 baseline 覆盖（实测重叠 16%+）。
     sources, yck_daily_meta = merge_yck_daily(sources, run_dir(run_id))
     provenance.append(yck_daily_meta)
     for tier, n in (yck_daily_meta.get("by_tier") or {}).items():
         if n:
             strategy += "+yck_%s" % tier
+
+    # 5) 合并 yckceo 静态基线（本地文件，不联网；缺失则自动跳过）
+    sources, yck_meta = merge_yck_baseline(sources)
+    provenance.append(yck_meta)
+    if yck_meta.get("added"):
+        strategy += "+yck_baseline"
 
     payload = {
         "run_id": run_id,

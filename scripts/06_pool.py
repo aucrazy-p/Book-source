@@ -33,8 +33,8 @@ from datetime import datetime, timezone
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-from lib import (apply_measured_respond_time, dump_json, dump_jsonl, load_json,
-                 load_jsonl, run_dir, runs_root, source_id)
+from lib import (TIER_RANK, apply_measured_respond_time, dump_json, dump_jsonl,
+                 load_json, load_jsonl, run_dir, runs_root, source_id)
 
 POOL_SIZE = 66      # 精品池目标容量（用户 2026-11-26 定：50 → 66）
 PROBE_BATCH = 50    # 每轮探测数，与池容量解耦（预算 1200s 约束，不能随池涨到 66）
@@ -44,17 +44,8 @@ BLOCKED_LIMIT = 3   # 连续 BLOCKED 达此值移出（机房 IP 长期连不上
 # 挡住"多数书命中、招牌书全是同人/错书"的站（如 sou78 47%）。严格不等号：达到即淘汰。
 MISMATCH_LIMIT = 0.25
 
-# 候选层级权重（用户 2026-12-12 定）：越小越先探。
-# 依据各来源历史通过率：yck 11.9% >> pages 6% > other 1.2% > premium 0.5%。
+# 候选层级权重见 lib.TIER_RANK（唯一真值，collect_yiove 去重时也用同一张表）。
 # 只影响取源顺序，不改任何门禁常量。
-TIER_RANK = {
-    "fresh": 0,      # 本周新合集：还没失效，通过率最高
-    "backlog": 1,    # 2026 库存包（按日期新→下载量高依次消化）
-    "pages": 2,      # yiove 日更前 5 页
-    "baseline": 3,   # 老静态基线（22 天未更新）
-    "other": 4,      # yiove 普通合集 / 种子
-    "premium": 9,    # 大合集精选：0.5% 通过率，垫底兜底
-}
 
 
 def mismatch_rate(r):

@@ -225,5 +225,16 @@ class TestKnownFilter(unittest.TestCase):
         self.assertIn(new_src["bookSourceUrl"], urls)
 
 
+class TestPickBacklogQuota(unittest.TestCase):
+    def test_oversized_pack_is_skipped_not_fatal(self):
+        """一个超额度巨包不该把后面所有小包端掉。"""
+        cards = [card("1", 12000, 900, 12, 1), card("2", 500, 100, 12, 1),
+                 card("3", 500, 99, 12, 1)]
+        picked = cy.pick_backlog(cards, quota=6000, max_packs=12, seen=set())
+        ids = [c["id"] for c in picked]
+        self.assertNotIn("1", ids)
+        self.assertEqual(ids, ["2", "3"])
+
+
 if __name__ == "__main__":
     unittest.main()

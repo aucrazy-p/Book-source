@@ -304,12 +304,18 @@ def pick_backlog(cards, quota=6000, max_packs=12, seen=None):
     for c in cand:
         if len(picked) >= max_packs:
             break
-        if picked and acc + c["count"] > quota * QUOTA_OVERFLOW:
+        # 超大单包（> quota×1.5）直接跳过：否则一个巨包会把额度一次吃光，
+        # 后面更优质的小包一个都进不来。全部候选都超大时退化为取最小的那个。
+        if c["count"] > quota * QUOTA_OVERFLOW:
+            continue
+        if acc + c["count"] > quota * QUOTA_OVERFLOW:
             break
         picked.append(c)
         acc += c["count"]
         if acc >= quota:
             break
+    if not picked and cand:
+        picked = [min(cand, key=lambda c: c["count"])]
     return picked
 
 

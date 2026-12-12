@@ -65,5 +65,25 @@ class TestMergeYckDaily(unittest.TestCase):
         self.assertEqual(meta["added"], 0)
 
 
+    def test_duplicate_gets_tier_upgraded(self):
+        """重复源不新增，但层级要按更优先者升级（否则 baseline/pages 会吃掉 fresh）。"""
+        with tempfile.TemporaryDirectory() as d:
+            self._write(d, "fresh", [src("https://dup.com", rule="rd")])
+            existing = dict(src("https://dup.com", rule="rd"), _tier="baseline")
+            out, meta = cy.merge_yck_daily([existing], run_dir_path=d, log=lambda *a: None)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(meta["added"], 0)
+        self.assertEqual(out[0]["_tier"], "fresh")
+        self.assertEqual(meta["upgraded"], 1)
+
+    def test_lower_priority_does_not_downgrade(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._write(d, "backlog", [src("https://dup.com", rule="rd")])
+            existing = dict(src("https://dup.com", rule="rd"), _tier="fresh")
+            out, meta = cy.merge_yck_daily([existing], run_dir_path=d, log=lambda *a: None)
+        self.assertEqual(out[0]["_tier"], "fresh")
+        self.assertEqual(meta["upgraded"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
