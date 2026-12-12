@@ -326,7 +326,105 @@ def pick_fresh(cards, limit=20, seen=None):
     return cand[:limit]
 
 
-DEFAULT_STATE = os.path.join(ROOT, "runs", "_state", "pool.json")
+def sort_cards_for_fill(cards, seen=None):
+    """fill 模式排序：日期新 → 下载量高，剔除 seen 已抓包。
+
+    新包因为日期新天然排前，周一的 fresh 特殊性由排序保证，无需单独步骤。
+    """
+    return sorted(_selectable(cards, seen or set()),
+                  key=lambda c: (-c["date"][0], -c["date"][1], -c["dl"]))
+
+
+def collect_fill(need, pages=1, seen_path=None, state_path=None, out_path=None,
+                 min_sources=1, fetch_html=None, fetch_json=None, run_id=None, log=print):
+    """缺口采集：按「日期新→下载量高」逐包下载过滤，候选累计 ≥ need 即停。
+
+    need<=0 → 不打任何网络请求，返回空 payload（池内够一轮探测）。
+    单包不设上限：一个包过滤后超出 need 也全收（有初步过滤系统，超量是好事）。
+    失败的包不写 seen，下轮自动重试。
+    """
+    seen_path = seen_path or DEFAULT_SEEN
+    fetch_html = fetch_html or (lambda p: http_get_text_any(LIST_PATH % p))
+    fetch_json = fetch_json or (lambda c: http_get_json_any(JSON_PATH, c))
+    run_id = run_id or datetime.now().strftime("yck-%Y%m%d")
+
+    if need <= 0:
+        log("[yck:fill] 池内可用 ≥50，本轮不采集")
+        payload = build_daily_payload([], [], "backlog", run_id)
+        if out_path:
+            d = os.path.dirname(out_path)
+            if d:
+                os.makedirs(d, exist_ok=True)
+            with open(out_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, ensure_ascii=False)
+        return payload
+
+    cards = []
+    for p in range(1, pages + 1):
+        html = fetch_html(p)
+        got = parse_cards(html) if html else []
+        log("[yck:fill] 列表页 %d：%d 个合集" % (p, len(got)))
+        cards.extend(got)
+        if not got:
+            break
+        time.sleep(REQUEST_DELAY)
+
+    seen = load_seen(seen_path)
+    ordered = sort_cards_for_fill(cards, seen=seen)
+    known_ids, known_hashes = load_known_ids(state_path)
+    log("[yck:fill] need=%d / 待抓 %d 个合集 / 已抓过 %d"
+        % (need, len(ordered), len(seen)))
+
+    raw, ok_ids, picked = [], [], []
+    for c in ordered:
+        arr = fetch_json(c["id"])
+        n = len(arr) if isinstance(arr, list) else 0
+        if not isinstance(arr, list) or n < min_sources:
+            log("  ✗ %-28s %4d 条（失败/空包，跳过，下轮重试）" % (c["title"][:28], n))
+            time.sleep(REQUEST_DELAY)
+            continue
+        for s in arr:
+            if isinstance(s, dict):
+                s = dict(s)
+                s["_upstream"] = "yckceo:fill:%s" % c["id"]
+                s["_upstream_name"] = c["title"][:60]
+                s["_tier"] = "backlog"
+                raw.append(s)
+        ok_ids.append(c["id"])
+        picked.append(c)
+        log("  ✓ %-28s %4d 条" % (c["title"][:28], n))
+        time.sleep(REQUEST_DELAY)
+        # 单包全收；每次下载后立即统计已过滤候选数，够了就停
+        deduped = dedupe_sources(raw)
+        deduped, _ = exclude_known(deduped, known_ids, set())
+        deduped, _ = exclude_known(deduped, set(), known_hashes)
+        kept, _ = filter_adult(deduped, strict=True)
+        if len(kept) >= need:
+            break
+
+    final_deduped = dedupe_sources(raw)
+    final_deduped, dup_ids = exclude_known(final_deduped, known_ids, set())
+    final_deduped, dup_hash = exclude_known(final_deduped, set(), known_hashes)
+    kept, dropped = filter_adult(final_deduped, strict=True)
+    log("[yck:fill] 原始 %d → 去重 %d → 跨轮剔 %d/%d → 成人过滤保留 %d（剔 %d）"
+        % (len(raw), len(final_deduped) + dup_ids + dup_hash,
+           dup_ids, dup_hash, len(kept), len(dropped)))
+
+    if ok_ids and seen_path:
+        save_seen(seen_path, ok_ids)
+
+    payload = build_daily_payload(kept, picked, "backlog", run_id)
+    if out_path:
+        d = os.path.dirname(out_path)
+        if d:
+            os.makedirs(d, exist_ok=True)
+        with open(out_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
+        log("[yck:fill] 已写 %s（%d 条）" % (out_path, len(kept)))
+    return payload
+
+
+DEFAULT_STATE = os.path.join(_lib.runs_root(), "_state", "pool.json")
 
 
 def load_known_ids(state_path=None):
@@ -590,11 +688,39 @@ def main():
         print(__doc__)
         return
 
-    # ---- 日更模式：backlog（库存批） / fresh（周一新包）----
+    # ---- 计算缺口：给 daily.yml 的 compute-need 步骤用 ----
+    if len(sys.argv) > 1 and sys.argv[1] == "need":
+        state = (sys.argv[sys.argv.index("--state") + 1]
+                 if "--state" in sys.argv else DEFAULT_STATE)
+        pool = (sys.argv[sys.argv.index("--pool") + 1]
+                if "--pool" in sys.argv else
+                os.path.join(_lib.runs_root(), "_state", "candidate_pool.jsonl"))
+        need = _lib.compute_need(state, pool,
+                                 target=_arg("--target", 100),
+                                 trigger=_arg("--trigger", 50))
+        print(need)
+        return
+
+    # ---- fill 模式（候选池方案，2026-12-12）：缺口采集 ----
     # daily.yml 调用：
-    #   python3 scripts/collect_yckceo.py backlog --quota 6000 --max-packs 12 \
-    #       --out runs/ci/yck_backlog.json
-    #   python3 scripts/collect_yckceo.py fresh --limit 20 --out runs/ci/yck_fresh.json
+    #   python3 scripts/collect_yckceo.py fill --need 50 --out runs/ci/yck_fill.json
+    # need=0 不打任何网络请求；need>0 按日期新+下载量高取包，累计候选 ≥ need 停。
+    if len(sys.argv) > 1 and sys.argv[1] == "fill":
+        need = _arg("--need", 0)
+        seen_path = (sys.argv[sys.argv.index("--seen") + 1]
+                     if "--seen" in sys.argv else DEFAULT_SEEN)
+        out_path = (sys.argv[sys.argv.index("--out") + 1]
+                    if "--out" in sys.argv else "runs/ci/yck_fill.json")
+        payload = collect_fill(
+            need=need, pages=_arg("--pages", 2),
+            seen_path=seen_path, out_path=out_path,
+            state_path=(sys.argv[sys.argv.index("--state") + 1]
+                        if "--state" in sys.argv else None))
+        print("[yck:fill] 完成：need=%d → %d 个包 / %d 条源"
+              % (need, len(payload["packs"]), payload["source_count"]))
+        return
+
+    # ---- 旧日更模式：backlog / fresh（保留供手动调用与回归测试）----
     if len(sys.argv) > 1 and sys.argv[1] in ("backlog", "fresh"):
         mode = sys.argv[1]
         seen_path = (sys.argv[sys.argv.index("--seen") + 1]

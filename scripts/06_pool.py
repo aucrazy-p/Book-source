@@ -34,7 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 from lib import (TIER_RANK, apply_measured_respond_time, dump_json, dump_jsonl,
-                 load_json, load_jsonl, run_dir, runs_root, source_id)
+                 load_json, load_jsonl, probeable, run_dir, runs_root, source_id)
 
 POOL_SIZE = 66      # 精品池目标容量（用户 2026-11-26 定：50 → 66）
 PROBE_BATCH = 50    # 每轮探测数，与池容量解耦（预算 1200s 约束，不能随池涨到 66）
@@ -135,6 +135,32 @@ def save_state(st):
     dump_json(STATE_PATH, st)
 
 
+def evict_from_candidate_pool(pool_path, evicted_ids):
+    """从持久候选池删除已选定的 source_id（spec §5.1：与 scanned_ids 同步）。
+
+    probe 失败也出队（既有 scanned_ids 行为）；文件缺失/损坏不报错。
+    """
+    if not pool_path or not os.path.exists(pool_path) or not evicted_ids:
+        return []
+    kept = []
+    try:
+        with open(pool_path, "r", encoding="utf-8") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                try:
+                    row = json.loads(line)
+                except Exception:
+                    continue
+                if isinstance(row, dict) and str(row.get("source_id") or "") in evicted_ids:
+                    continue
+                kept.append(row)
+    except Exception:
+        return []
+    dump_jsonl(pool_path, kept)
+    return kept
+
+
 def plan(run_id, size):
     d = run_dir(run_id)
     os.makedirs(d, exist_ok=True)
@@ -142,8 +168,7 @@ def plan(run_id, size):
     retired = st["retired"]
     pool_ids = {p["source_id"] for p in st["pool"]}
     cands = load_jsonl(os.path.join(d, "candidates.jsonl"))
-    clean = [r for r in cands if r.get("risk_level") == "clean"
-             and r.get("source", {}).get("searchUrl")]
+    clean = [r for r in cands if probeable(r)]
     # 候选排序（用户 2026-12-12 定）：新鲜度优先，premium 垫底。
     # 依据来源实测通过率：yck fresh/backlog 11.9% > pages 6% > other 1.2% > premium 0.5%。
     # 排序只改取源顺序，不动任何门禁常量；稳定排序保持同层内原顺序。
@@ -168,7 +193,16 @@ def plan(run_id, size):
                 continue
             picked.append(r)
         # 本轮 picked 的 id 记入 scanned_ids，顺序无关。
-        st["scanned_ids"] = list(dict.fromkeys(st["scanned_ids"] + [r["source_id"] for r in picked]))
+        picked_ids = {r["source_id"] for r in picked}
+        st["scanned_ids"] = list(dict.fromkeys(st["scanned_ids"] + list(picked_ids)))
+        # 候选池出队：与 scanned_ids 同步删掉这 50 条（spec §5.1）。
+        # 池文件在 runs/_state/，随 artifact 跨轮；缺文件不报错。
+        pool_file = os.path.join(runs_root(), "_state", "candidate_pool.jsonl")
+        if picked_ids and os.path.exists(pool_file):
+            evict_from_candidate_pool(pool_file, picked_ids)
+            print("[池] 候选池出队 %d 条（剩 %d 条跨轮留存）"
+                  % (len(picked_ids), sum(1 for _ in open(pool_file, encoding="utf-8")
+                                          if _.strip())))
         # cursor 仅保留写（看板/历史报告字段兼容），不再用于选源判定。
         i = len(clean)
         # 出口白名单冷启动（方案 §3.3.1）：新候选首轮标 is_new，强制 observe 一轮。

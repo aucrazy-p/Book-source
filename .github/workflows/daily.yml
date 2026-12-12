@@ -54,39 +54,28 @@ jobs:
           workflow_conclusion: success
           if_no_artifact_found: warn
 
-      # ---- premium 大合集补给：用户 2026-12-12 拍板彻底停用 ----
-      # 实测：2742 条候选 / 207 条进探测 / 仅 1 条入池 = 0.5% 通过率，
-      # 却每天占一个 89MB 缓存槽 + 一次全量重筛。yck backlog 每天给 3000+ 条新候选，
-      # 50 条探测配额根本轮不到它。缓存步骤与 --premium 参数一并移除。
-      # ---- 分页源（pages）缓存：用户 2026-12-12 拍板停用 ----
-      # pages = yiove 同一站的合集列表第 2 页起（index.html?page=N），日更前 5 页。
-      # 实测日重复率 92.7%（193 条里 179 条昨天就有）、通过率 6%、候选池已饱和
-      # （83 条里 82 条扫过），每天真新增约 14 条且全被筛掉。缓存步骤一并移除。
-      # ---- yck 库存补源（用户 2026-12-12 定：跟随 daily，不单独跑一次性任务）----
-      # 背景：yck 前两页 200 个合集是 2026 全年库存（第 3 页起就是 2025/2024 老包），
-      # 站点每天只新增 0~2 个合集 → 日采毫无意义，正确做法是按额度分批消化库存。
-      # 每轮 6000 条额度（实测约 12 个包 / 27 MB / 1.5 分钟），约 26 天吃完 200 个包。
-      # fresh 先跑（第 1 页新合集，排候选最前），backlog 后跑（会自然跳过 fresh 抓过的）。
-      # 站点是灰产站 + 有间歇性 TLS 断连：全程 continue-on-error，抓不到就当没新源，
-      # 绝不弄红每日任务。seen.json 幂等，失败包下轮自动重试。
-      # fresh 只在周一跑（用户 2026-12-12 定：周更口径），手动触发时也跑（方便验证）。
-      # 每天都跑会把第 1 页 100 个存量大包当成"新包"扫光，额度从 6000 翻到 1.2 万，
-      # 等于把 backlog 的活抢了还多耗一倍流量。
-      - name: Collect yck fresh (Mon only / manual)
-        continue-on-error: true
+      # ---- 来源收敛（用户 2026-12-12）----
+      # premium / yiove 合集 / yiove pages 全部停用（通过率 0.5% / 过期 / 92.7% 重复）。
+      # 唯一来源：yck 候选池。未探测的候选跨轮留存，不丢弃。
+      #
+      # 候选池蓄水（spec out/specs/2026-12-12-candidate-pool.md）：
+      #   池内可用 ≥50 → need=0，当天不采集，直接探 50
+      #   池内可用 <50 → need=100−可用，fill 按日期新+下载量高取包，过滤后 ≥need 停
+      # 单包不设上限；站点有间歇 TLS 断连，continue-on-error，绝不弄红每日任务。
+      - name: Compute candidate need
+        id: need
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$(date -u +%u)" = "1" ]; then
-            python3 scripts/collect_yckceo.py fresh --pages 1 --limit 20 \
-              --out runs/ci/yck_fresh.json
-          else
-            echo "非周一（UTC 星期 $(date -u +%u)）且非手动触发 → 跳过 fresh"
-          fi
+          NEED=$(python3 scripts/collect_yckceo.py need 2>/dev/null || echo 100)
+          # 空值/非数字一律回退 100（宁可多采，不能让 --need 接上 --pages 抛错）
+          case "$NEED" in ''|*[!0-9]*) NEED=100 ;; esac
+          echo "need=$NEED" >> "$GITHUB_OUTPUT"
+          echo "候选池可用检查 → 本轮缺口 $NEED 条"
 
-      - name: Collect yck backlog (6000-source quota)
+      - name: Collect yck fill (gap-driven, no discard)
         continue-on-error: true
         run: |
-          python3 scripts/collect_yckceo.py backlog --pages 2 --quota 6000 --max-packs 12 \
-            --out runs/ci/yck_backlog.json
+          python3 scripts/collect_yckceo.py fill --need ${{ steps.need.outputs.need }} --pages 2 \
+            --out runs/ci/yck_fill.json
 
       - name: Collect and merge sources (yck only, yiove disabled)
         # 2026-12-12 用户拍板：yiove 侧全部停用。

@@ -204,7 +204,9 @@ def merge_yck_baseline(sources, baseline_path=None, log=print):
     return out, meta
 
 
-YCK_DAILY_TIERS = ("fresh", "backlog")
+# 2026-12-12 候选池方案：daily 只产 yck_fill.json；旧 fresh/backlog
+# 文件保留读取是为了历史 run 可复现与既有回归测试，不产生新文件。
+YCK_DAILY_TIERS = ("fill", "fresh", "backlog")
 
 
 def merge_yck_daily(sources, run_dir_path=None, log=print):

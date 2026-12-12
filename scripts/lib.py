@@ -100,6 +100,103 @@ def tier_rank(tier):
     return TIER_RANK.get(str(tier or "other"), TIER_RANK["other"])
 
 
+# ---- 跨轮去重共享判定（候选池方案 §4.3，唯一真值）----
+# 采集端算缺口、normalize 入池、plan 探测过滤，三处必须用同一套判定。
+# 任何一处另起炉灶都会出现「采集说够、plan 说不够」的错配。
+
+def load_known(state):
+    """从 pool state 提取历史已知集合：(source_ids, content_hashes)。
+
+    state 为 dict（pool.json 内容）。三类来源合并：
+      scanned_ids（已探测） ∪ pool[].source_id（在池） ∪ retired（已淘汰，dict 取 key 或 list）
+    """
+    if not isinstance(state, dict):
+        return set(), set()
+    ids = set()
+    hashes = set()
+    for sid in state.get("scanned_ids") or []:
+        if sid:
+            ids.add(str(sid))
+    for p in state.get("pool") or []:
+        if isinstance(p, dict):
+            if p.get("source_id"):
+                ids.add(str(p["source_id"]))
+            if p.get("content_hash"):
+                hashes.add(str(p["content_hash"]))
+    retired = state.get("retired") or {}
+    if isinstance(retired, dict):
+        ids.update(str(k) for k in retired if k)
+    elif isinstance(retired, list):
+        ids.update(str(x) for x in retired if x)
+    return ids, hashes
+
+
+def load_known_from_file(path):
+    """读 pool.json 文件 → (ids, hashes)；缺失/损坏返回空集，不报错。"""
+    if not path or not os.path.exists(path):
+        return set(), set()
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            state = json.load(f)
+    except Exception:
+        return set(), set()
+    return load_known(state)
+
+
+def is_known_source(rec, known):
+    """判定候选记录是否已见过：source_id 或 content_hash 任一命中即为已知。
+
+    rec 为 dict（normalize 后的候选，或 raw source），known 为 (ids, hashes) 二元组。
+    """
+    ids, hashes = known
+    sid = str(rec.get("source_id") or "")
+    chash = str(rec.get("content_hash") or "")
+    if sid and sid in ids:
+        return True
+    if chash and chash in hashes:
+        return True
+    return False
+
+
+def probeable(rec):
+    """候选是否可被 plan 探测：risk_level=clean 且 source.searchUrl 非空。
+
+    compute_need 算可用数、06_pool.plan 选源必须用同一判定（spec §4.3 单一真值）。
+    """
+    if not isinstance(rec, dict) or rec.get("risk_level") != "clean":
+        return False
+    src = rec.get("source")
+    return bool(isinstance(src, dict) and src.get("searchUrl"))
+
+
+def compute_need(state_path, pool_path, target=100, trigger=50):
+    """计算本轮需要补采多少条候选（spec §7 步骤②）。
+
+    可用条数 = 候选池里未被 scanned/pool/retired 命中的条数。
+    available >= trigger → need=0（够一轮探测，不采集）
+    否则 need = target − available
+    """
+    known = load_known_from_file(state_path)
+    available = 0
+    if pool_path and os.path.exists(pool_path):
+        try:
+            with open(pool_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    if not line.strip():
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except Exception:
+                        continue
+                    if probeable(rec) and not is_known_source(rec, known):
+                        available += 1
+        except Exception:
+            pass
+    if available >= trigger:
+        return 0
+    return max(0, target - available)
+
+
 CONTENT_FIELDS = (
     "ruleSearch", "ruleBookInfo", "ruleToc", "ruleContent",
     "searchUrl", "exploreUrl", "header", "jsLib", "ruleExplore",

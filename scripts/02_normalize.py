@@ -26,7 +26,49 @@ SEED_REPO = os.path.join(ROOT, "conf", "blacklist_seeds.txt")
 ADULT_FILTER = os.path.join(ROOT, "conf", "adult_filter.txt")
 
 from lib import (CONTENT_FIELDS, content_hash, dump_jsonl, dump_json,
-                 extract_domain, load_json, normalize_url, run_dir, source_id)
+                 extract_domain, is_known_source, load_json, load_known,
+                 load_known_from_file, normalize_url, run_dir, runs_root, source_id)
+
+DEFAULT_POOL_PATH = os.path.join(runs_root(), "_state", "candidate_pool.jsonl")
+DEFAULT_STATE_PATH = os.path.join(runs_root(), "_state", "pool.json")
+
+
+def is_yck_candidate(s):
+    """只有 yck 采集的源才入候选池；baseline/seed/premium 等不入。
+
+    避免固定 baseline（1592 条老源）天天回流，把去重和缺口计算搅乱。
+    """
+    explicit = str(s.get("_tier") or "")
+    if explicit in ("baseline", "premium", "other", "pages"):
+        return False
+    up = str(s.get("_upstream") or "")
+    return up.startswith("yckceo:") and not up.startswith("yckceo:baseline")
+
+
+def load_candidate_pool(path, known):
+    """读旧候选池，剔除已 scanned/pool/retired 的条目（跨轮出队保险）。"""
+    if not path or not os.path.exists(path):
+        return []
+    kept = []
+    try:
+        f = open(path, "r", encoding="utf-8")
+    except Exception as e:
+        print("[候选池] 打不开（当空池处理）：%s" % e)
+        return []
+    with f:
+        for line in f:
+            if not line.strip():
+                continue
+            # 每行独立 try：单行坏 JSON 只丢这一行，绝不清空整池。
+            # 整循环一个 try 会让一个坏行把所有历史候选抹掉（评审 Critical 2）。
+            try:
+                rec = json.loads(line)
+            except Exception:
+                continue
+            if not isinstance(rec, dict) or is_known_source(rec, known):
+                continue
+            kept.append(rec)
+    return kept
 
 # 已知平台（阅读 APP 内置，不需要自建源）——与技能 is_known_platform 对齐的精简版
 KNOWN_PLATFORMS = (
@@ -164,7 +206,7 @@ def derive_tier(s):
     return "other"
 
 
-def normalize(input_path, run_id):
+def normalize(input_path, run_id, pool_path=None, state_path=None):
     raw = load_json(input_path)
     if isinstance(raw, dict):
         raw = raw.get("sources") or raw.get("bookSources") or []
@@ -233,6 +275,50 @@ def normalize(input_path, run_id):
             continue
         seen_pair.add(key)
         final.append(rec)
+
+    # ---- 候选池（用户 2026-12-12 拍板：未探测候选跨轮留存，不丢弃）----
+    # 旧池可用条目 + 本轮新 yck 候选合并，写回持久池；candidates.jsonl 写同一份，
+    # 06_pool.plan 读它取源，不需改 plan 的读取路径。
+    pool_path = pool_path or DEFAULT_POOL_PATH
+    state_path = state_path or DEFAULT_STATE_PATH
+    known = load_known_from_file(state_path)
+    old_pool = load_candidate_pool(pool_path, known)
+
+    pool_ids = set()
+    pool_hashes = set()
+    for rec in old_pool:
+        if rec.get("source_id"):
+            pool_ids.add(str(rec["source_id"]))
+        if rec.get("content_hash"):
+            pool_hashes.add(str(rec["content_hash"]))
+
+    new_pool = []
+    for rec in final:
+        if not is_yck_candidate(rec.get("source") or {}):
+            continue
+        if rec.get("risk_level") != "clean":
+            stats["pool_quarantine"] += 1
+            continue
+        sid = str(rec.get("source_id") or "")
+        chash = str(rec.get("content_hash") or "")
+        if sid in pool_ids or chash in pool_hashes:
+            stats["pool_dup"] += 1
+            continue
+        if is_known_source(rec, known):
+            stats["pool_known"] += 1
+            continue
+        pool_ids.add(sid)
+        pool_hashes.add(chash)
+        new_pool.append(rec)
+
+    merged = old_pool + new_pool
+    os.makedirs(os.path.dirname(pool_path), exist_ok=True)
+    dump_jsonl(pool_path, merged)
+    final = merged
+    stats["pool_old"] = len(old_pool)
+    stats["pool_new"] = len(new_pool)
+    print("[候选池] 旧池 %d + 新增 %d = %d 条（写 %s）"
+          % (len(old_pool), len(new_pool), len(merged), pool_path))
 
     out_dir = run_dir(run_id)
     os.makedirs(out_dir, exist_ok=True)
