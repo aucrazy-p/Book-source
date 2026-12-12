@@ -99,5 +99,13 @@ class TestPlanOrdering(unittest.TestCase):
         self.assertEqual(got, ["fresh", "backlog", "pages", "baseline", "other", "premium"])
 
 
+
+class TestFillTier(unittest.TestCase):
+    def test_fill_ranked_first(self):
+        import lib
+        self.assertLess(lib.tier_rank("fill"), lib.tier_rank("backlog"))
+        self.assertLess(lib.tier_rank("fill"), lib.tier_rank("other"))
+
+
 if __name__ == "__main__":
     unittest.main()

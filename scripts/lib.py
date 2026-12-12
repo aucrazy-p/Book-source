@@ -86,6 +86,7 @@ def source_id(url):
 # collect_yiove 去重时的层级升级都读这里，避免两处常量漂移。
 # 依据各来源历史通过率：yck 11.9% >> pages 6% > other 1.2% > premium 0.5%。
 TIER_RANK = {
+    "fill": 0,       # 候选池缺口采集（2026-12-12）：按日期新+下载量高，含新包与库存
     "fresh": 0,      # 本周新合集：还没失效，通过率最高
     "backlog": 1,    # 2026 库存包（按日期新→下载量高依次消化）
     "pages": 2,      # yiove 日更前 5 页
