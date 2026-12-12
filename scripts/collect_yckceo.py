@@ -37,12 +37,19 @@ sys.path.insert(0, HERE)
 from lib import SYSTEM_OPENER, UA, decode_body, dump_json   # noqa: E402
 import lib as _lib                                          # noqa: E402
 
-LIST_URL = "https://www.yckceo.com/yuedu/shuyuans/index.html?page=%d"
-JSON_URL = "https://www.yckceo.com/yuedu/shuyuans/json/id/%s.json"
+# 镜像（2026-12-12 实测）：yckceo.com 本机 SSL 全挂（schannel 握手失败 +
+# python UNEXPECTED_EOF），yck2027.vip / yck2026.fun 数据完全一致、可直连。
+# 两站都有间歇性 TLS 断连，靠 HOSTS 轮转 + 重试兜底。
+HOSTS = ["https://www.yck2026.fun", "https://www.yck2027.vip"]
+LIST_PATH = "/yuedu/shuyuans/index.html?page=%d"
+JSON_PATH = "/yuedu/shuyuans/json/id/%s.json"
+LIST_URL = HOSTS[0] + LIST_PATH          # 兼容旧接口
+JSON_URL = HOSTS[0] + JSON_PATH
 DEFAULT_OUT = os.path.join(ROOT, "conf", "yck_baseline.json.gz")
+DEFAULT_SEEN = os.path.join(ROOT, "conf", "yck_seen.json")
 
 REQUEST_DELAY = 0.8
-RETRIES = 2
+RETRIES = 3        # 站点 TLS 抖动明显：3 次重试（共 4 次尝试）实测 100% 成功
 TIMEOUT = 40
 
 # 合集标题筛选：精选类关键词
@@ -212,6 +219,299 @@ def build_payload(sources, provenance, run_id):
     }
 
 
+# ===========================================================================
+# 日更模式（2026-12-12 用户定）：backlog 消化前两页 2026 库存，fresh 追周一新包
+# ---------------------------------------------------------------------------
+# 与上面一次性 baseline 的区别：
+#   - 按「源条数额度」取批，不按包数（包从 3 条到 6400 条，包数无意义）
+#   - 列表页「源数量:NNN」标签 = 真实条数（15/15 抽测吻合），不用下载就能筛
+#   - seen.json 记录已抓合集 id，天然断点续跑，重跑不重复下载
+#   - 双 host 轮转，单 host TLS 抖动时自动切换
+# ===========================================================================
+
+# 纯成人包标题预过滤：命中就整包跳过（省下载额度）。
+# 只收「明确纯成人」信号；"含 18+" 这类混装包放行，交给内容层严格过滤。
+ADULT_TITLE_RE = re.compile(r"纯\s*18|十八禁|色色|里番|肉文|工口|🔞|涩涩|绅士资源", re.I)
+
+# 单包允许超出额度比例：避免 6400 条的大包永远排不进批次
+QUOTA_OVERFLOW = 1.5
+
+
+def parse_cards(html):
+    """解析列表页卡片 → [{id,title,count,dl,date_text,date}]。
+
+    count 取「源数量:NNN」标签而不是标题数字 —— 标题里的数字是噪音
+    （1277 标「260917小说源」实际只有 225 条，1323 标「17844极乐AI」实际 3 条）。
+    """
+    out = []
+    for block in re.split(r'(?=/yuedu/shuyuans/content/id/\d+\.html")', html or "")[1:]:
+        m = re.match(r'/yuedu/shuyuans/content/id/(\d+)\.html"[^>]*>([^<]{0,200})', block)
+        if not m:
+            continue
+        cid, title = m.group(1), _unescape(m.group(2)).strip()
+        cnt = re.search(r"源数量[：:]\s*(\d+)", block)
+        dl = re.search(r"下载[：:]\s*(\d+)", block)
+        dt = re.search(r'm-right"[^>]*>([^<]{1,24})<', block)
+        date_text = dt.group(1).strip() if dt else ""
+        out.append({
+            "id": cid, "title": title,
+            "count": int(cnt.group(1)) if cnt else 0,
+            "dl": int(dl.group(1)) if dl else 0,
+            "date_text": date_text,
+            "date": parse_date(date_text),
+        })
+    return out
+
+
+def parse_date(text):
+    """日期标签 → (月, 日) 排序键。相对时间（N小时前/N天前）返回 (13, 0) 排最前。
+
+    列表页只有 MM/DD（当年），p1/p2 全为当年合集，故不处理跨年。
+    """
+    t = (text or "").strip()
+    if not t:
+        return (0, 0)
+    if "前" in t:
+        return (13, 0)
+    m = re.match(r"(\d{1,2})/(\d{1,2})", t)
+    if m:
+        return (int(m.group(1)), int(m.group(2)))
+    m = re.search(r"(\d{1,2})月(\d{1,2})日", t)
+    if m:
+        return (int(m.group(1)), int(m.group(2)))
+    return (0, 0)
+
+
+def adult_title_blocked(title):
+    """标题是否明确是纯成人包（整包跳过，不占额度）。"""
+    return bool(ADULT_TITLE_RE.search(title or ""))
+
+
+def _selectable(cards, seen):
+    return [c for c in cards
+            if c["id"] not in seen and c["count"] > 0
+            and not adult_title_blocked(c["title"])]
+
+
+def pick_backlog(cards, quota=6000, max_packs=12, seen=None):
+    """库存批：按日期新→下载量高排序，累计条数到 quota（可超 1.5 倍）或包数满为止。
+
+    小包靠下载量顶到前面时由 max_packs 兜住请求数；大包靠 quota 兜住流量。
+    """
+    cand = sorted(_selectable(cards, seen or set()),
+                  key=lambda c: (-c["date"][0], -c["date"][1], -c["dl"]))
+    picked, acc = [], 0
+    for c in cand:
+        if len(picked) >= max_packs:
+            break
+        if picked and acc + c["count"] > quota * QUOTA_OVERFLOW:
+            break
+        picked.append(c)
+        acc += c["count"]
+        if acc >= quota:
+            break
+    return picked
+
+
+def pick_fresh(cards, limit=20, seen=None):
+    """增量批：按日期近→下载量高取前 limit 个未抓合集。"""
+    cand = sorted(_selectable(cards, seen or set()),
+                  key=lambda c: (-c["date"][0], -c["date"][1], -c["dl"]))
+    return cand[:limit]
+
+
+DEFAULT_STATE = os.path.join(ROOT, "runs", "_state", "pool.json")
+
+
+def load_known_ids(state_path=None):
+    """读 pool state，返回 (已见过的 source_id 集合, 已见过的 content_hash 集合)。
+
+    三个来源合并：scanned_ids（已探过的）/ pool（在池的）/ retired（淘汰的）。
+    state 缺失或损坏一律返回空集 —— 跨轮去重是增强，不能成为采集的单点故障。
+    """
+    path = state_path or DEFAULT_STATE
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            st = json.load(f)
+    except Exception:
+        return set(), set()
+    if not isinstance(st, dict):
+        return set(), set()
+
+    ids = {str(i) for i in (st.get("scanned_ids") or [])}
+    hashes = set()
+    for p in st.get("pool") or []:
+        if isinstance(p, dict):
+            if p.get("source_id"):
+                ids.add(str(p["source_id"]))
+            if p.get("content_hash"):
+                hashes.add(str(p["content_hash"]))
+    ret = st.get("retired") or {}
+    ids |= {str(k) for k in (ret.keys() if isinstance(ret, dict) else ret)}
+    return ids, hashes
+
+
+def exclude_known(rows, known_ids=None, known_hashes=None):
+    """剔除库里已经有的源（跨轮去重），返回 (保留列表, 剔除条数)。
+
+    两档：source_id（同 URL 换协议/尾斜杠）→ content_hash（换皮站，URL 不同规则相同）。
+    """
+    known_ids = known_ids or set()
+    known_hashes = known_hashes or set()
+    kept, dropped = [], 0
+    for s in rows:
+        if not isinstance(s, dict):
+            continue
+        sid = _lib.source_id(s.get("bookSourceUrl") or "")
+        if sid and sid in known_ids:
+            dropped += 1
+            continue
+        if known_hashes and _lib.content_hash(s) in known_hashes:
+            dropped += 1
+            continue
+        kept.append(s)
+    return kept, dropped
+
+
+def load_seen(path):
+    """已抓合集 id 集合。文件缺失/损坏一律返回空集，不报错。"""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            obj = json.load(f)
+    except Exception:
+        return set()
+    ids = obj.get("ids", []) if isinstance(obj, dict) else obj
+    return {str(i) for i in ids or []}
+
+
+def save_seen(path, new_ids):
+    """并集写回：只增不减，保证重跑幂等。"""
+    ids = load_seen(path)
+    ids.update(str(i) for i in new_ids)
+    d = os.path.dirname(path)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"updated_at": datetime.now(timezone.utc).isoformat(),
+                   "count": len(ids), "ids": sorted(ids, key=lambda x: (len(x), x))},
+                  f, ensure_ascii=False)
+
+
+def build_daily_payload(sources, cards, tier, run_id):
+    """日更批次产物结构：与 build_payload 兼容，额外带 tier + packs 溯源。
+
+    统一在出口补 _tier 标记（调用方不用关心），下游 06_pool 靠它做候选排序。
+    """
+    sources = [dict(s, _tier=tier) if isinstance(s, dict) else s for s in sources]
+    blob = json.dumps(sources, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    return {
+        "run_id": run_id,
+        "collected_at": datetime.now(timezone.utc).isoformat(),
+        "upstream": "yckceo",
+        "tier": tier,
+        "strategy": "daily_%s" % tier,
+        "source_count": len(sources),
+        "sha256": hashlib.sha256(blob).hexdigest()[:16],
+        "packs": [{k: c[k] for k in ("id", "title", "count", "dl", "date_text")}
+                  for c in cards],
+        "sources": sources,
+    }
+
+
+def http_get_text_any(path):
+    """按 HOSTS 顺序取文本，单 host 失败自动切下一个。全部失败返回 None。"""
+    for host in HOSTS:
+        text = http_get_text(host + path)
+        if text:
+            return text
+    return None
+
+
+def http_get_json_any(path_tpl, key):
+    text = http_get_text_any(path_tpl % key)
+    if not text:
+        return None
+    try:
+        return json.loads(text)
+    except Exception:
+        return None
+
+
+def collect_daily(mode="backlog", pages=2, quota=6000, max_packs=12, limit=20,
+                  min_sources=1, seen_path=None, out_path=None, state_path=None,
+                  fetch_html=None, fetch_json=None, run_id=None, log=print):
+    """日更采集：列表页 → 选批 → 下载合集 → 去重 → 跨轮剔除 → 成人过滤 → 落 payload。
+
+    fetch_html(page)->str / fetch_json(cid)->list 可注入（测试用）。
+    单包下载失败不写 seen，下轮自动重试。
+    state_path 指向 pool state（跨轮去重基准），缺失则跳过该档。
+    """
+    seen_path = seen_path or DEFAULT_SEEN
+    fetch_html = fetch_html or (lambda p: http_get_text_any(LIST_PATH % p))
+    fetch_json = fetch_json or (lambda c: http_get_json_any(JSON_PATH, c))
+    run_id = run_id or datetime.now().strftime("yck-%Y%m%d")
+
+    cards = []
+    for p in range(1, pages + 1):
+        html = fetch_html(p)
+        got = parse_cards(html) if html else []
+        log("[yck:%s] 列表页 %d：%d 个合集" % (mode, p, len(got)))
+        cards.extend(got)
+        if not got:
+            break
+        time.sleep(REQUEST_DELAY)
+
+    seen = load_seen(seen_path)
+    picked = (pick_fresh(cards, limit=limit, seen=seen) if mode == "fresh"
+              else pick_backlog(cards, quota=quota, max_packs=max_packs, seen=seen))
+    log("[yck:%s] 待抓 %d 个合集 / 条数合计 %d / 已抓过 %d"
+        % (mode, len(picked), sum(c["count"] for c in picked), len(seen)))
+
+    raw, ok_ids = [], []
+    for c in picked:
+        arr = fetch_json(c["id"])
+        n = len(arr) if isinstance(arr, list) else 0
+        if not isinstance(arr, list) or n < min_sources:
+            log("  ✗ %-28s %4d 条（失败/空包，跳过，下轮重试）" % (c["title"][:28], n))
+            time.sleep(REQUEST_DELAY)
+            continue
+        for s in arr:
+            if isinstance(s, dict):
+                s = dict(s)
+                s["_upstream"] = "yckceo:%s:%s" % (mode, c["id"])
+                s["_upstream_name"] = c["title"][:60]
+                s["_tier"] = mode
+                raw.append(s)
+        ok_ids.append(c["id"])
+        log("  ✓ %-28s %4d 条" % (c["title"][:28], n))
+        time.sleep(REQUEST_DELAY)
+
+    deduped = dedupe_sources(raw)
+    # 跨轮去重（用户 2026-12-12 提出）：库里探过的源不重复进候选队列，
+    # 也避免"批次看着很大、实际全是老源"的假繁荣。
+    known_ids, known_hashes = load_known_ids(state_path)
+    deduped, dup_scanned = exclude_known(deduped, known_ids, set())
+    deduped, dup_faced = exclude_known(deduped, set(), known_hashes)
+    if dup_scanned or dup_faced:
+        log("[yck:%s] 跨轮剔除：已扫描 %d 条 / 换皮 %d 条" % (mode, dup_scanned, dup_faced))
+    kept, dropped = filter_adult(deduped, strict=True)
+    log("[yck:%s] 原始 %d → 去重 %d → 跨轮剔 %d → 成人过滤保留 %d（剔 %d）"
+        % (mode, len(raw), len(deduped) + dup_scanned + dup_faced,
+           dup_scanned + dup_faced, len(kept), len(dropped)))
+
+    # 只登记成功下载的包；失败的下轮重试（幂等：seen 是并集）
+    if ok_ids and seen_path:
+        save_seen(seen_path, ok_ids)
+
+    payload = build_daily_payload(kept, picked, mode, run_id)
+    if out_path:
+        os.makedirs(os.path.dirname(out_path), exist_ok=True)
+        with open(out_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False)
+        log("[yck:%s] 已写 %s（%d 条）" % (mode, out_path, len(kept)))
+    return payload
+
+
 def collect(pages=1, top=10, min_sources=DEFAULT_MIN_SOURCES,
             fetch_html=None, fetch_json=None, run_id=None, log=print):
     """采集主流程。fetch_html(page)->str / fetch_json(cid)->list 可注入（测试用）。"""
@@ -283,6 +583,31 @@ def main():
     if "-h" in sys.argv or "--help" in sys.argv:
         print(__doc__)
         return
+
+    # ---- 日更模式：backlog（库存批） / fresh（周一新包）----
+    # daily.yml 调用：
+    #   python3 scripts/collect_yckceo.py backlog --quota 6000 --max-packs 12 \
+    #       --out runs/ci/yck_backlog.json
+    #   python3 scripts/collect_yckceo.py fresh --limit 20 --out runs/ci/yck_fresh.json
+    if len(sys.argv) > 1 and sys.argv[1] in ("backlog", "fresh"):
+        mode = sys.argv[1]
+        seen_path = (sys.argv[sys.argv.index("--seen") + 1]
+                     if "--seen" in sys.argv else DEFAULT_SEEN)
+        out_path = (sys.argv[sys.argv.index("--out") + 1]
+                    if "--out" in sys.argv else "runs/ci/yck_%s.json" % mode)
+        payload = collect_daily(
+            mode=mode,
+            pages=_arg("--pages", 2),
+            quota=_arg("--quota", 6000),
+            max_packs=_arg("--max-packs", 12),
+            limit=_arg("--limit", 20),
+            seen_path=seen_path,
+            out_path=out_path,
+        )
+        print("[yck:%s] 批次完成：%d 个包 / %d 条源"
+              % (mode, len(payload["packs"]), payload["source_count"]))
+        return
+
     pages = _arg("--pages", 1)
     top = _arg("--top", 10)
     min_sources = _arg("--min-sources", DEFAULT_MIN_SOURCES)

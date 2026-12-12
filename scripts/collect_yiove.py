@@ -204,6 +204,60 @@ def merge_yck_baseline(sources, baseline_path=None, log=print):
     return out, meta
 
 
+YCK_DAILY_TIERS = ("fresh", "backlog")
+
+
+def merge_yck_daily(sources, run_dir_path=None, log=print):
+    """把 daily 采集的两层 yck 批次（fresh / backlog）并入候选源。
+
+    run_dir_path 为 None 时用 lib.run_dir("ci")（daily.yml 的 run_id 恒为 ci）。
+    每个源带 `_tier` 标记，由 06_pool 的候选排序消费：
+    fresh（本周新合集）> backlog（2026 库存包）> pages/baseline/other > premium。
+    文件缺失/损坏一律跳过，不报错。
+    """
+    d = run_dir_path or run_dir("ci")
+    meta = {"kind": "yck_daily", "at": datetime.now(timezone.utc).isoformat(),
+            "files": [], "added": 0, "overlap": 0, "by_tier": {}}
+    seen = {source_id(s.get("bookSourceUrl") or "") for s in sources}
+    out = list(sources)
+
+    for tier in YCK_DAILY_TIERS:
+        path = os.path.join(d, "yck_%s.json" % tier)
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                obj = json.load(f)
+        except Exception as e:
+            meta["files"].append({"tier": tier, "path": path,
+                                  "error": "%s: %s" % (type(e).__name__, str(e)[:60])})
+            continue
+        rows = obj.get("sources", []) if isinstance(obj, dict) else []
+        added = 0
+        for s in rows:
+            if not isinstance(s, dict):
+                continue
+            key = source_id(s.get("bookSourceUrl") or "")
+            if not key:
+                continue
+            if key in seen:
+                meta["overlap"] += 1
+                continue
+            seen.add(key)
+            s = dict(s)
+            s["_tier"] = tier
+            out.append(s)
+            added += 1
+        meta["by_tier"][tier] = added
+        meta["added"] += added
+        meta["files"].append({"tier": tier, "path": path,
+                              "count": len(rows), "added": added})
+        log("[采集] 合并 yck %s +%d 条（批次 %d 条）" % (tier, added, len(rows)))
+
+    meta["total"] = len(out)
+    return out, meta
+
+
 ADULT_DOMAINS_PATH = os.path.join(ROOT, "conf", "adult_domains.txt")
 ADULT_PREMIUM_WORDS_PATH = os.path.join(ROOT, "conf", "adult_filter_premium.txt")
 
@@ -722,6 +776,13 @@ def collect(run_id, n_cols, n_single, pages, premium=False, pages_recent=0):
     provenance.append(yck_meta)
     if yck_meta.get("added"):
         strategy += "+yck_baseline"
+
+    # 5) 合并 yck daily 两层（fresh 周新包 / backlog 库存包），带 _tier 供排序
+    sources, yck_daily_meta = merge_yck_daily(sources, run_dir(run_id))
+    provenance.append(yck_daily_meta)
+    for tier, n in (yck_daily_meta.get("by_tier") or {}).items():
+        if n:
+            strategy += "+yck_%s" % tier
 
     payload = {
         "run_id": run_id,

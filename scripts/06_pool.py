@@ -44,6 +44,18 @@ BLOCKED_LIMIT = 3   # 连续 BLOCKED 达此值移出（机房 IP 长期连不上
 # 挡住"多数书命中、招牌书全是同人/错书"的站（如 sou78 47%）。严格不等号：达到即淘汰。
 MISMATCH_LIMIT = 0.25
 
+# 候选层级权重（用户 2026-12-12 定）：越小越先探。
+# 依据各来源历史通过率：yck 11.9% >> pages 6% > other 1.2% > premium 0.5%。
+# 只影响取源顺序，不改任何门禁常量。
+TIER_RANK = {
+    "fresh": 0,      # 本周新合集：还没失效，通过率最高
+    "backlog": 1,    # 2026 库存包（按日期新→下载量高依次消化）
+    "pages": 2,      # yiove 日更前 5 页
+    "baseline": 3,   # 老静态基线（22 天未更新）
+    "other": 4,      # yiove 普通合集 / 种子
+    "premium": 9,    # 大合集精选：0.5% 通过率，垫底兜底
+}
+
 
 def mismatch_rate(r):
     """搜索污染率 = no_title_match 失败本数 / 实际探测本数。
@@ -141,6 +153,10 @@ def plan(run_id, size):
     cands = load_jsonl(os.path.join(d, "candidates.jsonl"))
     clean = [r for r in cands if r.get("risk_level") == "clean"
              and r.get("source", {}).get("searchUrl")]
+    # 候选排序（用户 2026-12-12 定）：新鲜度优先，premium 垫底。
+    # 依据来源实测通过率：yck fresh/backlog 11.9% > pages 6% > other 1.2% > premium 0.5%。
+    # 排序只改取源顺序，不动任何门禁常量；稳定排序保持同层内原顺序。
+    clean.sort(key=lambda r: TIER_RANK.get(r.get("tier") or "other", 4))
 
     if len(st["pool"]) < size:
         mode = "fill"

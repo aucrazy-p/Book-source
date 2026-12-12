@@ -86,6 +86,25 @@ jobs:
           path: runs/ci/pages_pool.jsonl
           key: ${{ steps.pages-cache.outputs.key }}
 
+      # ---- yck 库存补源（用户 2026-12-12 定：跟随 daily，不单独跑一次性任务）----
+      # 背景：yck 前两页 200 个合集是 2026 全年库存（第 3 页起就是 2025/2024 老包），
+      # 站点每天只新增 0~2 个合集 → 日采毫无意义，正确做法是按额度分批消化库存。
+      # 每轮 6000 条额度（实测约 12 个包 / 27 MB / 1.5 分钟），约 26 天吃完 200 个包。
+      # fresh 先跑（第 1 页新合集，排候选最前），backlog 后跑（会自然跳过 fresh 抓过的）。
+      # 站点是灰产站 + 有间歇性 TLS 断连：全程 continue-on-error，抓不到就当没新源，
+      # 绝不弄红每日任务。seen.json 幂等，失败包下轮自动重试。
+      - name: Collect yck fresh (page-1 new collections)
+        continue-on-error: true
+        run: |
+          python3 scripts/collect_yckceo.py fresh --pages 1 --limit 20 \
+            --out runs/ci/yck_fresh.json
+
+      - name: Collect yck backlog (6000-source quota)
+        continue-on-error: true
+        run: |
+          python3 scripts/collect_yckceo.py backlog --pages 2 --quota 6000 --max-packs 12 \
+            --out runs/ci/yck_backlog.json
+
       - name: Collect candidate sources from yiove
         # 采集：按合集访问量取前 8 个 + 大合集精选（同样剔除 >10 个月）+ 前 5 页分页新源。
         # 两批新源都前置并入候选池（用户 2026-12-07 拍板）。
@@ -239,6 +258,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add "$DST"
+          # yck 采集进度要一起提交：否则每天重复抓同样的合集（seen 幂等靠它）
+          if [ -f conf/yck_seen.json ]; then
+            git add conf/yck_seen.json
+            echo "yck 已抓合集: $(python3 -c 'import json;print(json.load(open("conf/yck_seen.json"))["count"])')"
+          fi
 
           # 只看 sources.json 是否变化：决定 updated 是否刷新
           if git diff --cached --quiet -- "$DST"; then

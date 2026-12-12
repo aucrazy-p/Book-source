@@ -142,6 +142,28 @@ def risk_scan(s):
     return "clean", findings
 
 
+def derive_tier(s):
+    """从上游标记推导候选层级（06_pool 排序用）。
+
+    优先级：fresh（本周新合集）> backlog（2026 库存包）> pages（日更前 5 页）
+    > baseline（老静态基线）> other（yiove 普通合集/种子）> premium（0.5% 废矿）。
+    显式 _tier 优先，便于测试与人工覆盖。
+    """
+    explicit = s.get("_tier")
+    if explicit:
+        return str(explicit)
+    up = str(s.get("_upstream") or "")
+    if up.startswith("yckceo:baseline"):
+        return "baseline"
+    if up.startswith("yckceo:"):
+        return "backlog"
+    if up.startswith("yiove:pages"):
+        return "pages"
+    if up.startswith("yiove:premium"):
+        return "premium"
+    return "other"
+
+
 def normalize(input_path, run_id):
     raw = load_json(input_path)
     if isinstance(raw, dict):
@@ -191,6 +213,8 @@ def normalize(input_path, run_id):
             "content_hash": chash,
             "bookSourceName": s.get("bookSourceName", ""),
             "bookSourceUrl": url,
+            # tier 决定探测优先级（06_pool）：fresh > backlog > pages/baseline/other > premium
+            "tier": derive_tier(s),
             "risk_level": risk,
             "findings": findings,
             "source": s,
