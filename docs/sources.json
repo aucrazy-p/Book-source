@@ -1691,5 +1691,65 @@
   "_upstream": "yckceo:fresh:1284",
   "_upstream_name": "备份",
   "_tier": "fresh"
+ },
+ {
+  "bookSourceComment": "",
+  "bookSourceGroup": "笔趣阁",
+  "bookSourceName": "笔趣阁",
+  "bookSourceType": 0,
+  "bookSourceUrl": "http://www.biquluo.com/",
+  "bookUrlPattern": "http://www.biquluo.com/\\d+/\\d+/",
+  "customButton": false,
+  "customOrder": 85,
+  "enabled": true,
+  "enabledCookieJar": true,
+  "enabledExplore": true,
+  "eventListener": false,
+  "exploreUrl": "",
+  "lastUpdateTime": 1721465239981,
+  "loginUrl": "",
+  "respondTime": 483,
+  "ruleBookInfo": {
+   "author": "id.info@tag.p.0@text",
+   "coverUrl": "id.fmimg@img@src",
+   "init": "",
+   "intro": "id.intro@text",
+   "kind": "id.info@tag.p.2@text##最后更新：",
+   "lastChapter": "id.info@tag.p.3@tag.a@text##免费章节 |正文卷 |正文 |VIP章节 |卷1 ",
+   "name": "id.info@tag.h1@text",
+   "wordCount": ""
+  },
+  "ruleContent": {
+   "content": "id.content@html##一秒记住.*无弹窗免费阅读！|笔趣阁.*最新章节！|一秒记住【笔趣阁　】|手机用户请浏.*阅读体验。|天才一秒记住本.*无广告！|章节错误.*请耐心等待。"
+  },
+  "ruleExplore": {
+   "author": "class.s4@tag.a@text",
+   "bookList": "class.l@li",
+   "bookUrl": "class.s2@tag.a@href",
+   "coverUrl": "class.s2@tag.a@href<js>\nvar id = result.match(/(\\d+)\\/?$/)[1];\nvar iid = parseInt(id/1000);\n'http://www.biquluo.com/files/article/image/'+iid+'/'+id+'/'+id+'s.jpg';\n</js>",
+   "intro": "",
+   "kind": "class.s5@text",
+   "lastChapter": "class.s3@tag.a@text",
+   "name": "class.s2@tag.a@text"
+  },
+  "ruleSearch": {
+   "author": "class.s4@text",
+   "bookList": "class.novelslist2@tag.li",
+   "bookUrl": "class.s2@tag.a@href",
+   "coverUrl": "class.s2@tag.a@href<js>\nvar id = result.match(/(\\d+)\\/?$/)[1];\nvar iid = parseInt(id/1000);\n'http://www.biquluo.com/files/article/image/'+iid+'/'+id+'/'+id+'s.jpg';\n</js>",
+   "kind": "class.s1@text&&\nclass.s7@text",
+   "lastChapter": "class.s3@tag.a@text##免费章节 |正文卷 |正文 |VIP章节|卷1",
+   "name": "class.s2@tag.a@text"
+  },
+  "ruleToc": {
+   "chapterList": "id.list@tag.dd",
+   "chapterName": "tag.a@text##【求收藏！】|（.*）",
+   "chapterUrl": "tag.a@href"
+  },
+  "searchUrl": "http://www.biquluo.com/search.html?name={{key}}",
+  "weight": 0,
+  "_upstream": "yckceo:fill:1208",
+  "_upstream_name": "260727极致精简",
+  "_tier": "fill"
  }
 ]
