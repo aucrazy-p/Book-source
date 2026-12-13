@@ -1,12 +1,11 @@
 name: daily-source-pick
 
-# 每天定时采集候选源 → 规范化去重 → 探测 → 边际选源，产物上传 artifact。
+# 每天采集候选源 → 规范化去重 → 探测 → 边际选源，产物上传 artifact。
 # 精选池跨轮累积（A 方案）：每轮开始下载上一轮的池状态 artifact，结束后上传本轮池状态。
 # 注意：本 workflow 无 push 触发；推送代码不会引发构建。
+# 触发源：2026-12-13 起改由 1Panel 定时任务每天 dispatch（GitHub 自带 cron 长期延迟数小时，已停用）。
+# 1Panel 定时脚本见 out/1panel/daily-dispatch.sh。
 on:
-  schedule:
-    # UTC 16:23 = 北京时间 00:23，避开整点拥塞（cron 在 UTC，整点易延迟/丢弃）
-    - cron: '23 16 * * *'
   workflow_dispatch:
     inputs:
       egress_mode:
@@ -30,7 +29,7 @@ jobs:
     timeout-minutes: 45
     env:
       LEGADO_SY_RUNS_DIR: ${{ github.workspace }}/runs
-      # 灰度阶段由 dispatch 输入决定；定时触发恒为 observe（最安全）。
+      # 灰度阶段由 dispatch 输入决定；1Panel 定时脚本不传 input，默认 observe（最安全）。
       PROBE_EGRESS_MODE: ${{ inputs.egress_mode || 'observe' }}
     steps:
       - name: Checkout
