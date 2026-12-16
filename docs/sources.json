@@ -1801,5 +1801,52 @@
   "_upstream": "yckceo:fill:1366",
   "_upstream_name": "「karin」再校验一遍,以及添加,变化不大 RE",
   "_tier": "fill"
+ },
+ {
+  "bookSourceComment": "",
+  "bookSourceGroup": "通常书源 📂,快速书源 ⚡",
+  "bookSourceName": "📂⚡东滩小说",
+  "bookSourceType": 0,
+  "bookSourceUrl": "http://www.dongtanxs.com##",
+  "customButton": false,
+  "customOrder": 500,
+  "enabled": true,
+  "enabledCookieJar": true,
+  "enabledExplore": false,
+  "eventListener": false,
+  "header": "{\"User-Agent\": \"Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36\"}",
+  "lastUpdateTime": 1787413443390,
+  "respondTime": 902,
+  "ruleBookInfo": {
+   "author": "[property=\"og:novel:author\"]@content",
+   "coverUrl": "[property=\"og:image\"]@content",
+   "intro": "[property=\"og:description\"]@content",
+   "kind": "[property=\"og:novel:status\"]@content&&[property=\"og:novel:category\"]@content&&[property=\"og:novel:update_time\"]@content",
+   "lastChapter": "[property=\"og:novel:latest_chapter_name\"]",
+   "name": "[property=\"og:novel:book_name\"]@content"
+  },
+  "ruleContent": {
+   "content": "#content@html"
+  },
+  "ruleExplore": {},
+  "ruleSearch": {
+   "author": ".author@text##.*?：",
+   "bookList": ".bookbox",
+   "bookUrl": "h4@a@href",
+   "intro": "img@src",
+   "kind": ".cat@text##.*?：",
+   "lastChapter": ".update@a@text",
+   "name": "h4@text"
+  },
+  "ruleToc": {
+   "chapterList": "dl dd + dt ~ dd a",
+   "chapterName": "text",
+   "chapterUrl": "href"
+  },
+  "searchUrl": "/s.php?ie=utf-8&q={{key}}",
+  "weight": 0,
+  "_upstream": "yckceo:fill:1366",
+  "_upstream_name": "「karin」再校验一遍,以及添加,变化不大 RE",
+  "_tier": "fill"
  }
 ]
