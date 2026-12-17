@@ -1848,5 +1848,117 @@
   "_upstream": "yckceo:fill:1366",
   "_upstream_name": "「karin」再校验一遍,以及添加,变化不大 RE",
   "_tier": "fill"
+ },
+ {
+  "bookSourceComment": "五八书阁（m.5859ycdh.com）\n免费小说阅读网站，无需登录，无搜索次数限制。\n【技术实现】\n搜索：POST /search/（body: q={{key}}），不支持分页\n发现：分类目录（/wuba131/~139/）+ 书库 + 排行榜 + 完本\n  - 分类/书库/排行榜支持 ?page={{page}} 分页\n  - 完本不支持分页（固定100本）\n详情：/wuba/{bookId}/ CSS 选择器\n目录：/wuba/{bookId}/list.html（全量章节，无分页）\n正文：/wubashu/{bookId}/{chapterId}.html（章节内分页，#PageSet）\n【URL 规律】\n书籍详情：/wuba/{bookId}/\n章节目录：/wuba/{bookId}/list.html\n正文页面：/wubashu/{bookId}/{chapterId}.html\n正文分页：{chapterId}-{pageNum}.html\n【规则语法说明】\n- 详情页：用 Default规则语法(class.B@tag.dd.1@...) 和 CSS类选择器(span.ml, span.c)\n- 发现/搜索页：用 Default规则语法(tag.dd.1@...)，因为CSS选择器不支持数字索引\n- 发现页 dl.B（大卡片）和 dl.S（小卡片）共存，bookList 用逗号合并\n- 部分页面图片使用 data-src 懒加载，已用 || 兼容\n- 正文末尾有广告文本，已用正则清理\n- 正文有内分页，已配置 nextContentUrl\n- 编码：UTF-8",
+  "bookSourceGroup": "通常书源 📂",
+  "bookSourceName": "📂五八书阁",
+  "bookSourceType": 0,
+  "bookSourceUrl": "http://m.5859ycdh.com",
+  "bookUrlPattern": "http://m\\.5859ycdh\\.com/wuba/\\d+/?$",
+  "customButton": false,
+  "customOrder": 674,
+  "enabled": true,
+  "enabledCookieJar": false,
+  "enabledExplore": true,
+  "eventListener": false,
+  "exploreUrl": "[{\"title\":\"————————分类——————————\",\"url\":\"\",\"style\":{\"layout_flexBasisPercent\":1.0,\"layout_flexGrow\":1}},{\"title\":\"仙侠武侠\",\"url\":\"/wuba131/?page={{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"灵异悬疑\",\"url\":\"/wuba132/?page={{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"历史军事\",\"url\":\"/wuba133/?page={{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"女生言情\",\"url\":\"/wuba134/?page={{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"游戏竞技\",\"url\":\"/wuba135/?page={{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"都市重生\",\"url\":\"/wuba136/?page={{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"科幻未来\",\"url\":\"/wuba137/?page={{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"二次元\",\"url\":\"/wuba138/?page={{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"玄幻奇幻\",\"url\":\"/wuba139/?page={{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"————————书库——————————\",\"url\":\"\",\"style\":{\"layout_flexBasisPercent\":1.0,\"layout_flexGrow\":1}},{\"title\":\"书库\",\"url\":\"/all/index.php?page={{page}}\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"————————排行——————————\",\"url\":\"\",\"style\":{\"layout_flexBasisPercent\":1.0,\"layout_flexGrow\":1}},{\"title\":\"排行榜\",\"url\":\"/rank.php?page={{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"————————完本——————————\",\"url\":\"\",\"style\":{\"layout_flexBasisPercent\":1.0,\"layout_flexGrow\":1}},{\"title\":\"完本\",\"url\":\"/full.php\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}}]",
+  "header": "{\"User-Agent\":\"Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36\"}",
+  "lastUpdateTime": 1789964083566,
+  "respondTime": 806,
+  "ruleBookInfo": {
+   "author": "class.B@tag.dd.1@tag.span.0@text##作者：",
+   "coverUrl": "dl.B dd.imgB img@src||dl.B dd.imgB img@data-src",
+   "intro": ".nrjj .e@text",
+   "kind": "class.B@tag.dd.2@tag.span.0@text##类别：",
+   "lastChapter": "dl.B dd a@text",
+   "name": "dl.B dt.FCol@text",
+   "tocUrl": "text.开始阅读@href"
+  },
+  "ruleContent": {
+   "content": ".TxtContent@html##<script.*?</script>|…[^<]*<br[^>]*>[\\s\\S]*|本章没完[\\s\\S]*|温馨提示[\\s\\S]*",
+   "nextContentUrl": "text.下一页@href"
+  },
+  "ruleExplore": {
+   "author": "tag.dd.1@tag.span.0@text||tag.dd.1@text##作者：",
+   "bookList": "dl.B,dl.S",
+   "bookUrl": "dt a@href",
+   "coverUrl": "dd.imgB img@src||dd.imgB img@data-src||dd.imgS img@data-src||dd.imgS img@src",
+   "intro": "dd.d2@text##简介：",
+   "lastChapter": "tag.dd.-1@tag.a@text",
+   "name": "dt a@text"
+  },
+  "ruleSearch": {
+   "author": "tag.dd.1@tag.span.0@text##作者：",
+   "bookList": "dl.B",
+   "bookUrl": "dt a@href",
+   "coverUrl": "dd.imgB img@src||dd.imgB img@data-src",
+   "intro": "dd.d2@text##简介：",
+   "lastChapter": "tag.dd.-1@tag.a@text",
+   "name": "dt a@text"
+  },
+  "ruleToc": {
+   "chapterList": "ul.MLlist li",
+   "chapterName": "a@text",
+   "chapterUrl": "a@href"
+  },
+  "searchUrl": "<js>\nvar url = \"http://m.5859ycdh.com/search/\";\nvar post = JSON.stringify({\n    method: \"POST\",\n    body: \"q=\" + encodeURIComponent(key),\n    headers: {\n        \"Content-Type\": \"application/x-www-form-urlencoded\"\n    }\n});\nurl + \",\" + post;\n</js>",
+  "weight": 0,
+  "_upstream": "yckceo:fill:1366",
+  "_upstream_name": "「karin」再校验一遍,以及添加,变化不大 RE",
+  "_tier": "fill"
+ },
+ {
+  "bookSourceComment": "",
+  "bookSourceGroup": "通常书源 📂",
+  "bookSourceName": "📂圣武书屋",
+  "bookSourceType": 0,
+  "bookSourceUrl": "https://www.sswsk.com/",
+  "customButton": false,
+  "customOrder": 590,
+  "enabled": true,
+  "enabledCookieJar": true,
+  "enabledExplore": true,
+  "eventListener": false,
+  "exploreUrl": "[{\"title\":\"全部🏷分类\",\"url\":\"\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":1}},\n{\"title\":\"奇幻·玄幻\",\"url\":\"/catalog/xuanhuan_{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"科幻·游戏\",\"url\":\"/catalog/game_{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"武侠·仙侠\",\"url\":\"/catalog/xianxia_{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"女生·言情\",\"url\":\"/catalog/yanqing_{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"都市·娱乐\",\"url\":\"/catalog/dushi_{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"历史·军事\",\"url\":\"/catalog/lishi_{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"悬疑·灵异\",\"url\":\"/catalog/kongbu_{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"耽美·纯爱\",\"url\":\"/catalog/chunai_{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"轻小说\",\"url\":\"/catalog/light_{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}}]",
+  "header": "{'User-Agent':'Mozilla/5.0 (Linux; Android 14; V2304A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/123.0.6312.118 Mobile Safari/537.36',\n\"Referer\":\"https://www.sswsk.com/\"}",
+  "lastUpdateTime": 1786965445949,
+  "respondTime": 920,
+  "ruleBookInfo": {
+   "author": "[property=\"og:novel:author\"]@content",
+   "coverUrl": "[property=\"og:image\"]@content",
+   "intro": "[property=\"og:description\"]@content",
+   "kind": "[property~=category|status|update_time]@content",
+   "lastChapter": "[property~=las?test_chapter_name]@content",
+   "name": "[property=\"og:novel:book_name\"]@content",
+   "wordCount": "[property$=status]@content"
+  },
+  "ruleContent": {
+   "content": "#cont-body@html",
+   "nextContentUrl": "class.col-md-6 text-center@tag.a.2@href"
+  },
+  "ruleExplore": {
+   "bookList": ".row@.col-md-12",
+   "bookUrl": "h4@a@href",
+   "coverUrl": "img@src",
+   "intro": ".media-info@text",
+   "name": "h4@a@text"
+  },
+  "ruleSearch": {
+   "author": "td.1@text",
+   "bookList": "table@tbody@tr",
+   "bookUrl": "a.0@href",
+   "name": "a.0@text##.*《|》"
+  },
+  "ruleToc": {
+   "chapterList": ".row@.col-md-6",
+   "chapterName": "a@text",
+   "chapterUrl": "a@href"
+  },
+  "searchUrl": "https://www.sswsk.com/plus/search.php?q={{key}}",
+  "weight": 0,
+  "_upstream": "yckceo:fill:1366",
+  "_upstream_name": "「karin」再校验一遍,以及添加,变化不大 RE",
+  "_tier": "fill"
  }
 ]
