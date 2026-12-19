@@ -17,17 +17,18 @@ from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-# 仓库内种子优先（CI 上唯一可用），本地技能文件作为补充——两处都读、合并去重。
-SEED_LOCAL_SKILL = os.path.join(
-    os.path.expanduser("~"), ".workbuddy", "skills", "book-source-validator",
-    "scripts", "blacklist.py")
-SEED_REPO = os.path.join(ROOT, "conf", "blacklist_seeds.txt")
-# 成人/色情源过滤规则（名称+URL 强特征，分组弱特征）
-ADULT_FILTER = os.path.join(ROOT, "conf", "adult_filter.txt")
 
 from lib import (CONTENT_FIELDS, content_hash, dump_jsonl, dump_json,
                  extract_domain, is_known_source, load_json, load_known,
-                 load_known_from_file, normalize_url, run_dir, runs_root, source_id)
+                 load_known_from_file, normalize_url, run_dir, runs_root, source_id,
+                 # 入池真值判定（2026-12-19 方案1：迁入 lib，fill 与 normalize 共用）
+                 is_adult_source as is_adult,
+                 is_blacklisted_domain as is_blacklisted,
+                 is_known_platform as is_known,
+                 load_adult_patterns, load_seed_blacklist,
+                 risk_scan_source as risk_scan, static_pool_ok,
+                 SEED_LOCAL_SKILL, SEED_REPO, ADULT_FILTER,
+                 KNOWN_PLATFORMS, RISK_HEADER, DANGEROUS_FIELDS)
 
 DEFAULT_POOL_PATH = os.path.join(runs_root(), "_state", "candidate_pool.jsonl")
 DEFAULT_STATE_PATH = os.path.join(runs_root(), "_state", "pool.json")
@@ -70,120 +71,6 @@ def load_candidate_pool(path, known):
             kept.append(rec)
     return kept
 
-# 已知平台（阅读 APP 内置，不需要自建源）——与技能 is_known_platform 对齐的精简版
-KNOWN_PLATFORMS = (
-    "qidian.com", "qq.com", "yuewen.com", "tom.com", "jd.com", "dangdang.com",
-    "douban.com", "zhihu.com", "weixin.qq.com", "xiaomi.com", "baidu.com",
-)
-
-RISK_HEADER = re.compile(r"cookie|authorization|token|bearer", re.I)
-DANGEROUS_FIELDS = ("jsLib", "loginUi", "loginCheckJs")
-
-
-def load_seed_blacklist():
-    """合并仓库内 conf 种子 + 本地技能 blacklist.py（只读抽取，不 import）。"""
-    domains = set()
-    # 1) 仓库内种子（每行一个域名，# 开头为注释）——CI 与本地都可读
-    if os.path.exists(SEED_REPO):
-        try:
-            for line in open(SEED_REPO, encoding="utf-8"):
-                d = line.strip().lower()
-                if d and not d.startswith("#") and "." in d and " " not in d:
-                    domains.add(d)
-        except Exception:
-            pass
-    # 2) 本地技能 blacklist.py 的字符串字面量——仅补充，缺失不影响
-    if os.path.exists(SEED_LOCAL_SKILL):
-        try:
-            text = open(SEED_LOCAL_SKILL, encoding="utf-8").read()
-            for m in re.finditer(r"""['"]([a-z0-9][a-z0-9.\-]*\.[a-z]{2,})['"]""", text, re.I):
-                d = m.group(1).lower()
-                if "." in d and not d.startswith("http"):
-                    domains.add(d)
-        except Exception:
-            pass
-    return domains, bool(domains)
-
-
-def is_known(domain):
-    return any(domain.endswith(k) for k in KNOWN_PLATFORMS)
-
-
-def is_blacklisted(domain, seeds):
-    return any(domain == b or domain.endswith("." + b) for b in seeds)
-
-
-# 分组标签里的成人标记——只对 bookSourceGroup 判定，避免误伤正文小说
-# 说明：按分隔符拆成单个标签后逐条判定，命中任一标签即整条源剔除（组级整组剔除）。
-WEAK_GROUP = re.compile(r"涩|🔞|成人|r18|敏感资源|绅士|刘备|里番|禁书|肉文|po18|海棠|废文", re.I)
-# 独立短标签：必须整标签相等，避免 H 误伤 HTML/HD、18 误伤 1800
-# 皇叔 = 网文圈对成人内容的代称（黄书谐音），只按整标签判定，防止"皇叔推荐位"类误伤
-EXACT_GROUP = {"h", "h+sp", "hsp", "18", "18+", "18禁", "r18", "成人", "皇叔"}
-GROUP_SEP = re.compile(r"[,，;；|/、\s]+")
-
-
-def load_adult_patterns():
-    """读 conf/adult_filter.txt 里的正则（# 注释、空行忽略）。"""
-    pats = []
-    if os.path.exists(ADULT_FILTER):
-        for line in open(ADULT_FILTER, encoding="utf-8"):
-            line = line.strip()
-            if line and not line.startswith("#"):
-                pats.append(line)
-    return pats
-
-
-def is_adult(s, pats):
-    """(是否成人源, 命中证据)。名称+URL 命中强规则，或分组命中弱规则。
-
-    分组按分隔符拆成单个标签逐条判定：任一标签命中成人标记，整条源即剔除。
-    """
-    blob = (str(s.get("bookSourceName", "") or "") + " " +
-            str(s.get("bookSourceUrl", "") or "")).lower()
-    for p in pats:
-        if re.search(p, blob, re.I):
-            return True, "adult_pattern:" + p
-    grp = str(s.get("bookSourceGroup", "") or "")
-    if grp:
-        for tag in GROUP_SEP.split(grp):
-            tag = tag.strip()
-            if not tag:
-                continue
-            if tag.lower() in EXACT_GROUP:
-                return True, "adult_group:" + tag
-            m = WEAK_GROUP.search(tag)
-            if m:
-                return True, "adult_group:" + m.group(0)
-    return False, ""
-
-
-def risk_scan(s):
-    """静态字段风险扫描，返回 (risk_level, findings[])。"""
-    findings = []
-    for f in DANGEROUS_FIELDS:
-        if str(s.get(f, "") or "").strip():
-            findings.append({"rule_id": "L1_DANGEROUS_FIELD", "field": f,
-                             "evidence": str(s.get(f))[:120]})
-    hdr = str(s.get("header", "") or "")
-    if RISK_HEADER.search(hdr):
-        findings.append({"rule_id": "L1_CREDENTIAL_HEADER", "field": "header",
-                         "evidence": hdr[:120]})
-    # 规则字段里的高危 API（外带/拉起/解码执行）
-    joined = " ".join(str(s.get(k, "") or "") for k in CONTENT_FIELDS)
-    for pat, rid in (
-        (r"getCookie", "L2_COOKIE_READ"),
-        (r"startBrowser", "L2_START_BROWSER"),
-        (r"webView", "L2_WEBVIEW"),
-        (r"base64Decode|aesDecodeToString", "L2_DECODE"),
-        (r"\beval\s*\(", "L2_EVAL"),
-    ):
-        if re.search(pat, joined, re.I):
-            findings.append({"rule_id": rid, "evidence": "matched pattern " + pat})
-    if findings:
-        return "quarantine", findings
-    return "clean", findings
-
-
 def derive_tier(s):
     """从上游标记推导候选层级（06_pool 排序用）。
 
@@ -219,15 +106,12 @@ def normalize(input_path, run_id, pool_path=None, state_path=None):
     candidates, stats = [], defaultdict(int)
 
     for s in raw:
-        if not isinstance(s, dict):
-            stats["skip_nonobj"] += 1
-            continue
-        if str(s.get("bookSourceType", "0")) not in ("0", ""):
-            stats["skip_type"] += 1
-            continue
-        adult, evidence = is_adult(s, adult_pats)
-        if adult:
-            stats["adult_filtered"] += 1
+        # 静态关卡统一走 lib.static_pool_ok（2026-12-19 方案1：fill 与 normalize 一处真值）。
+        # 该函数覆盖 bookSourceType/adult/domain/blacklist/known_platform；
+        # risk_scan 仍单独判定以保留「quarantine 进 candidates、入池段剔除」的既有语义。
+        ok, why = static_pool_ok(s, seeds, adult_pats)
+        if not ok:
+            stats[why] += 1
             continue
         url = str(s.get("bookSourceUrl", "") or "").strip()
         sid = source_id(url)
@@ -236,15 +120,6 @@ def normalize(input_path, run_id, pool_path=None, state_path=None):
             continue
         seen_sid.add(sid)
         domain = extract_domain(url)
-        if not domain:
-            stats["no_domain"] += 1
-            continue
-        if is_blacklisted(domain, seeds):
-            stats["blacklist"] += 1
-            continue
-        if is_known(domain):
-            stats["known_platform"] += 1
-            continue
 
         chash = content_hash(s)
         risk, findings = risk_scan(s)

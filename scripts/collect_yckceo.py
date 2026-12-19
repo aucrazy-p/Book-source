@@ -372,6 +372,10 @@ def collect_fill(need, pages=1, seen_path=None, state_path=None, out_path=None,
     seen = load_seen(seen_path)
     ordered = sort_cards_for_fill(cards, seen=seen)
     known_ids, known_hashes = load_known_ids(state_path)
+    # 入池真值规则（2026-12-19 方案1：与 02_normalize 共用 lib 单一真值）。
+    # 停止条件改看「净可入池数」——粗筛 filter_adult 会高估，实测粗筛 106 精筛只留 4。
+    seeds, _ = _lib.load_seed_blacklist()
+    adult_pats = _lib.load_adult_patterns()
     log("[yck:fill] need=%d / 待抓 %d 个合集 / 已抓过 %d"
         % (need, len(ordered), len(seen)))
 
@@ -394,21 +398,26 @@ def collect_fill(need, pages=1, seen_path=None, state_path=None, out_path=None,
         picked.append(c)
         log("  ✓ %-28s %4d 条" % (c["title"][:28], n))
         time.sleep(REQUEST_DELAY)
-        # 单包全收；每次下载后立即统计已过滤候选数，够了就停
+        # 单包全收；每次下载后按「净可入池数」判断缺口是否补满。
+        # 2026-12-19 方案1：停止条件改用 lib 入池真值，与 02_normalize 口径一致。
+        # 旧口径只算粗筛（去重+跨轮剔+成人过滤），会高估——实测粗筛 106 精筛仅 4 入池，
+        # 导致采一包就误判补满。现在逐条过 pool_eligible，不够就接着抓下一包。
         deduped = dedupe_sources(raw)
         deduped, _ = exclude_known(deduped, known_ids, set())
         deduped, _ = exclude_known(deduped, set(), known_hashes)
         kept, _ = filter_adult(deduped, strict=True)
-        if len(kept) >= need:
+        net = sum(1 for s in kept if _lib.pool_eligible(s, seeds, adult_pats)[0])
+        if net >= need:
             break
 
     final_deduped = dedupe_sources(raw)
     final_deduped, dup_ids = exclude_known(final_deduped, known_ids, set())
     final_deduped, dup_hash = exclude_known(final_deduped, set(), known_hashes)
     kept, dropped = filter_adult(final_deduped, strict=True)
-    log("[yck:fill] 原始 %d → 去重 %d → 跨轮剔 %d/%d → 成人过滤保留 %d（剔 %d）"
+    net_final = sum(1 for s in kept if _lib.pool_eligible(s, seeds, adult_pats)[0])
+    log("[yck:fill] 原始 %d → 去重 %d → 跨轮剔 %d/%d → 成人过滤保留 %d（剔 %d）→ 净可入池 %d"
         % (len(raw), len(final_deduped) + dup_ids + dup_hash,
-           dup_ids, dup_hash, len(kept), len(dropped)))
+           dup_ids, dup_hash, len(kept), len(dropped), net_final))
 
     if ok_ids and seen_path:
         save_seen(seen_path, ok_ids)
