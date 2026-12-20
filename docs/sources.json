@@ -2145,5 +2145,52 @@
   "_upstream": "yckceo:fill:1205",
   "_upstream_name": "7月25日更新，自用917书源",
   "_tier": "fill"
+ },
+ {
+  "bookSourceComment": "",
+  "bookSourceGroup": "",
+  "bookSourceName": "殓师灵异",
+  "bookSourceType": 0,
+  "bookSourceUrl": "http://www.rulianshi.cn",
+  "customButton": false,
+  "customOrder": 1514,
+  "enabled": true,
+  "enabledCookieJar": false,
+  "enabledExplore": true,
+  "eventListener": false,
+  "lastUpdateTime": 1769590417366,
+  "respondTime": 1113,
+  "ruleBookInfo": {
+   "author": "class.info@class.small@tag.span.0@text",
+   "coverUrl": "class.cover@img@src",
+   "intro": "class.info@ownText",
+   "kind": "class.info@class.small@tag.span.4@text&&\nclass.info@class.small@tag.span.1@text&&\nclass.info@class.small@tag.span.2@text##分类：|状态：|更新时间：",
+   "lastChapter": "class.info@class.small@tag.span.5@a@text",
+   "name": "class.info@h2@text",
+   "wordCount": "class.info@class.small@tag.span.3@text##字数："
+  },
+  "ruleContent": {
+   "content": "id.content@html##http.*html|请记住本书首发.*org",
+   "nextContentUrl": "text.下一页@href"
+  },
+  "ruleExplore": {},
+  "ruleSearch": {
+   "author": "class.author@text",
+   "bookList": "class.bookbox",
+   "bookUrl": "h4@a@href",
+   "coverUrl": "img@src",
+   "lastChapter": "class.update@a@text",
+   "name": "h4@a@text"
+  },
+  "ruleToc": {
+   "chapterList": "class.listmain@dd",
+   "chapterName": "a@text",
+   "chapterUrl": "a@href"
+  },
+  "searchUrl": "http://www.rulianshi.org/s.php?ie=utf-8&q={{key}}",
+  "weight": 0,
+  "_upstream": "yckceo:fill:1205",
+  "_upstream_name": "7月25日更新，自用917书源",
+  "_tier": "fill"
  }
 ]
