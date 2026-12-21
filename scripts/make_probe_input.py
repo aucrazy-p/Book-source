@@ -27,7 +27,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-from lib import dump_json, extract_domain, load_jsonl, run_dir
+from lib import dump_json, dump_jsonl, extract_domain, load_jsonl, run_dir
 
 # 根域可达性门禁（2026-12-21）：探测只验 searchUrl，不验 bookSourceUrl 自身。
 # 事故：殓师灵异 .cn 根域 502，但 searchUrl=.org 跳到还活着的 .cc → 探测 PASSED →
@@ -234,15 +234,51 @@ def copy_host_policy(run_d: str) -> bool:
     return True
 
 
+def merge_d1(run_id):
+    """把 D1 拦截记录补进 matrix.jsonl（按 source_id 去重，只补缺失的）。
+
+    Rust 探测不碰被 D1 拦掉的源，matrix 里没有它们 → 06_pool 淘汰判定看不见。
+    这里补一条 FAILED 行，让 _recheck 的 fail_streak 能累计、最终淘汰存量坏源。
+    幂等：重复调用不会重复写（以 matrix 现有 source_id 为准）。
+    """
+    d = run_dir(run_id)
+    mpath = os.path.join(d, "matrix.jsonl")
+    d1_path = os.path.join(d, "d1_skipped.jsonl")
+    if not os.path.exists(d1_path):
+        print("[merge_d1] 无 d1_skipped.jsonl，跳过")
+        return 0
+    d1_rows = load_jsonl(d1_path)
+    if not d1_rows:
+        return 0
+    matrix = load_jsonl(mpath)
+    have = {r.get("source_id") for r in matrix if r.get("source_id")}
+    add = [r for r in d1_rows if r.get("source_id") not in have]
+    if add:
+        # 追加写：只补 matrix 里缺的，不动 Rust 已有的行。
+        with open(mpath, "a", encoding="utf-8") as f:
+            for r in add:
+                f.write(json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n")
+    print("[merge_d1] D1 拦截 %d 条，补进 matrix %d 条（已存在 %d 条跳过）"
+          % (len(d1_rows), len(add), len(d1_rows) - len(add)))
+    return len(add)
+
+
 def main():
     if len(sys.argv) < 2:
-        print("用法: python make_probe_input.py <run_id>")
+        print("用法: python make_probe_input.py <run_id> | python make_probe_input.py merge-d1 <run_id>")
         sys.exit(1)
+    if sys.argv[1] == "merge-d1":
+        if len(sys.argv) < 3:
+            print("用法: python make_probe_input.py merge-d1 <run_id>")
+            sys.exit(1)
+        merge_d1(sys.argv[2])
+        return
     run_id = sys.argv[1]
     d = run_dir(run_id)
     targets = load_jsonl(os.path.join(d, "targets.jsonl"))
     rows = []
     skipped = []
+    d1_failed = []  # D1 拦截记录：写进 matrix 让 _recheck 累计 fail_streak（2026-12-21）。
     n_cleaned = 0
     for t in targets:
         source = t.get("source")
@@ -265,6 +301,18 @@ def main():
                 skipped.append((t.get("source_id", "?"), ["根域不可达:%s" % why]))
                 print("[根域不可达] %s %s -> %s"
                       % (t.get("source_id", "?"), source.get("bookSourceName", ""), why))
+                # 失败记录：让本源参与 06_pool 淘汰判定。不写进 probe_input，
+                # 但要进 matrix（由 merge_d1 补），否则"没被探测"反而躲过淘汰。
+                d1_failed.append({
+                    "source_id": t.get("source_id", "?"),
+                    "status": "FAILED",
+                    "search_ok": False,
+                    "fail_stage": "ROOT_UNREACHABLE",
+                    "fail_reason": why,
+                    "bookSourceName": source.get("bookSourceName", ""),
+                    "domain": t.get("domain", extract_domain(source.get("bookSourceUrl", ""))),
+                    "content_hash": t.get("content_hash", ""),
+                })
                 continue
         rows.append({
             "source_id": t["source_id"],
@@ -290,6 +338,12 @@ def main():
     # 只接受 JSON 数组，不接受 JSONL（逐行 map）。必须输出数组格式，否则报
     # "invalid type: map, expected a sequence"。
     dump_json(os.path.join(d, "probe_input.json"), rows)
+    # D1 拦截记录单独落盘：Rust 探测后由 merge_d1 补进 matrix，参与淘汰判定。
+    d1_path = os.path.join(d, "d1_skipped.jsonl")
+    if d1_failed:
+        dump_jsonl(d1_path, d1_failed)
+        print("[D1失败记录] %d 条 → %s（供 merge_d1 补进 matrix）"
+              % (len(d1_failed), d1_path))
     copied = copy_host_policy(d)
 
     n_hosted = sum(1 for r in rows for h in r["declared_hosts"]

@@ -165,6 +165,9 @@ jobs:
                 str(r.get('bookSourceName'))[:20], r.get('hit_longtail'), r.get('hit_waist'),
                 r.get('hit_classic'), r.get('hit_hot'), r.get('steps_ok'), r.get('risk_level')))
           PY
+          # D1 根域门禁拦掉的源补一条 FAILED 进 matrix（按 id 去重），
+          # 否则它们因"没被探测"躲过 06_pool 淘汰，永久留在池内/sources.json。
+          python3 scripts/make_probe_input.py merge-d1 ci
 
       - name: Select and commit pool
         # 04_select 出本轮参考白名单；06_pool commit 把 PASSED 源并入池并导出 bookSources.json。
