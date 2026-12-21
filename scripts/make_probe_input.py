@@ -21,11 +21,50 @@ import os
 import re
 import shutil
 import sys
+import urllib.error
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-from lib import dump_json, load_jsonl, run_dir
+from lib import dump_json, extract_domain, load_jsonl, run_dir
+
+# 根域可达性门禁（2026-12-21）：探测只验 searchUrl，不验 bookSourceUrl 自身。
+# 事故：殓师灵异 .cn 根域 502，但 searchUrl=.org 跳到还活着的 .cc → 探测 PASSED →
+# 入站后用户点开打不开。这里在进 Rust 前 GET 一次根域，5xx/网络错/超时拦掉。
+# 4xx 放行（需登录/UA 的站首页常返回 401/403，不代表书源不可用）。
+CHECK_ROOT_REACHABLE = True
+ROOT_TIMEOUT_SEC = 8
+_ROOT_UA = "Mozilla/5.0 (compatible; BookSourceProbe/1.0)"
+
+
+def root_reachable(url):
+    """探测 bookSourceUrl 主域是否可达。返回 (ok: bool, reason: str)。
+
+    只拦明确失效（5xx / 网络错误 / 超时）；4xx 与 301/302 跳转视为可达。
+    单测可 mock 本函数，不真发网络请求。
+    """
+    host = extract_domain(url)
+    if not host:
+        return False, "no_domain"
+    # 优先沿用原 URL 的 scheme；没有则用 http（书源多是无证书小站）。
+    m = re.match(r"https?://", str(url), re.I)
+    scheme = m.group(0).lower() if m else "http://"
+    target = scheme + host + "/"
+    req = urllib.request.Request(target, headers={"User-Agent": _ROOT_UA})
+    try:
+        with urllib.request.urlopen(req, timeout=ROOT_TIMEOUT_SEC) as resp:
+            code = resp.getcode()
+            if code is None or code < 500:
+                return True, "ok"
+            return False, "http_%d" % code
+    except urllib.error.HTTPError as e:
+        # 4xx 放行；5xx 拦
+        if 400 <= e.code < 500:
+            return True, "http_%d" % e.code
+        return False, "http_%d" % e.code
+    except Exception as e:
+        return False, "error:%s" % type(e).__name__
 
 # 静态提取 URL host：必须遍历所有字符串字段，不能只取 bookSourceUrl——
 # 实测该字段常是书源名（如 "69-明月"），真域名埋在 searchUrl/jsLib 的 JS 串里。
@@ -218,6 +257,15 @@ def main():
         if changes:
             n_cleaned += 1
             print("[类型清洗] %s %s" % (t["source_id"], ",".join(changes)))
+        # 根域可达性门禁（2026-12-21）：bookSourceUrl 自身 5xx/超时/网络错 → 跳过，
+        # 不进 Rust 探测、不入池。searchUrl 还活着但根域挂了的源在此拦掉。
+        if CHECK_ROOT_REACHABLE:
+            ok, why = root_reachable(source.get("bookSourceUrl", ""))
+            if not ok:
+                skipped.append((t.get("source_id", "?"), ["根域不可达:%s" % why]))
+                print("[根域不可达] %s %s -> %s"
+                      % (t.get("source_id", "?"), source.get("bookSourceName", ""), why))
+                continue
         rows.append({
             "source_id": t["source_id"],
             "content_hash": t.get("content_hash", ""),

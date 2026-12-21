@@ -216,6 +216,60 @@ def content_hash(source):
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
 
+# 站点指纹（2026-12-21 同源多域名去重）：抓「同一运营主体的域名变体」——
+# rulianshi.cn/.cc/.org 二级主体都是 rulianshi，规则逐字相同 → 指纹相同 → 只留一条。
+# 关键：必须保留「域名主体」做锚，不能把 host 全抹成占位符，否则所有用同一套通用
+# 规则的站（a.com / b.com）都会被误判同源，比漏网更糟。
+_SITE_HOST_RE = re.compile(r"(https?://)([A-Za-z0-9.\-]+)", re.I)
+
+
+def site_domain_key(url):
+    """取域名主体作站点锚点：去 www、去末段 TLD、取最右一段。
+
+    rulianshi.cn/.cc/.org → rulianshi；m.yiqushuku.com → yiqushuku。
+    取不到返回空串。
+    """
+    host = extract_domain(url).lower()
+    if not host:
+        return ""
+    parts = [p for p in host.split(".") if p]
+    # 去 www 前缀
+    while parts and parts[0] in ("www", "m", "wap"):
+        parts.pop(0)
+    if len(parts) < 2:
+        return parts[0] if parts else ""
+    # 去末段 TLD（含 com.cn / co.jp 这类：倒数第二段也是后缀时再退一段）
+    tld2 = {"com", "net", "org", "gov", "edu", "co"}
+    if len(parts) >= 3 and parts[-2] in tld2:
+        return parts[-3]
+    return parts[-2]
+
+
+def site_fingerprint(source):
+    """站点指纹 = 域名主体锚点 + 规则字段（规则内 URL 的 host 归一到锚点）。
+
+    同一主体的域名变体（主体相同 + 规则相同）→ 指纹相同；
+    不同主体或规则不同 → 指纹不同，不会误伤「同模板不同站」。
+    返回空串表示源不足以算指纹（调用方应跳过去重判定）。
+    """
+    anchor = site_domain_key(source.get("bookSourceUrl", ""))
+    if not anchor:
+        return ""
+    obj = {"_site": anchor}
+    for k in CONTENT_FIELDS:
+        v = source.get(k)
+        if v in (None, "", [], {}):
+            continue
+        s = re.sub(r"\s+", "", str(v))
+        # 规则里出现的 URL host：归一到锚点，让 .cc/.org 内部 URL 也不造成差异。
+        s = _SITE_HOST_RE.sub(lambda m: m.group(1) + anchor, s)
+        obj[k] = s
+    if len(obj) < 2:  # 只有锚点、没有任何规则字段
+        return ""
+    blob = json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
 def parse_search_url(source, keyword):
     """解析 searchUrl 模板，返回 (url, method, body) 或 None。
     支持普通 URL / URL,{json配置} / {{key}} / {{page}}；动态 JS / webView 返回 None。

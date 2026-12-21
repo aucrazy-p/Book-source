@@ -34,7 +34,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 from lib import (TIER_RANK, apply_measured_respond_time, dump_json, dump_jsonl,
-                 load_json, load_jsonl, probeable, run_dir, runs_root, source_id)
+                 load_json, load_jsonl, probeable, run_dir, runs_root, site_fingerprint,
+                 source_id)
 
 POOL_SIZE = 66      # 精品池目标容量（用户 2026-11-26 定：50 → 66）
 PROBE_BATCH = 50    # 每轮探测数，与池容量解耦（预算 1200s 约束，不能随池涨到 66）
@@ -287,6 +288,13 @@ def _merge_new(st, rows, by_id, size):
                     key=lambda r: (fullness(r), -(r.get("respond_time_ms") or 99999)),
                     reverse=True)
     cur_ids = {p["source_id"] for p in st["pool"]}
+    # 同源多域名去重（2026-12-21）：按站点指纹判重，拦「换域名不换规则」的变体。
+    # 池内老源可能没有该字段，用 source 现算；算不出指纹的源跳过此判定（不误伤）。
+    cur_fp = set()
+    for p in st["pool"]:
+        fp = site_fingerprint(p.get("source") or {})
+        if fp:
+            cur_fp.add(fp)
     for r in ranked:
         if len(st["pool"]) >= size:
             break
@@ -295,6 +303,11 @@ def _merge_new(st, rows, by_id, size):
             continue
         rec = by_id.get(sid)
         if not rec or not rec.get("source"):
+            continue
+        fp = site_fingerprint(rec["source"])
+        if fp and fp in cur_fp:
+            print("[池] 同源去重跳过 %s（指纹 %s 已在池）"
+                  % (rec["source"].get("bookSourceName", sid), fp))
             continue
         st["pool"].append({
             "source_id": sid, "domain": r.get("domain", rec.get("domain", "")),
@@ -310,6 +323,8 @@ def _merge_new(st, rows, by_id, size):
                          "respond_time_ms": r.get("respond_time_ms")}],
         })
         cur_ids.add(sid)
+        if fp:
+            cur_fp.add(fp)
         added += 1
     return added
 

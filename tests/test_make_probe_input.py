@@ -137,6 +137,12 @@ class SanitizeTests(unittest.TestCase):
 
 class MainIntegrationTests(unittest.TestCase):
 
+    def setUp(self):
+        # 类型清洗集成测试不该依赖网络：根域可达性门禁在 test_entry_guard 单独覆盖。
+        self._reach_patch = mock.patch.object(mpi, "root_reachable", return_value=(True, "ok"))
+        self._reach_patch.start()
+        self.addCleanup(self._reach_patch.stop)
+
     def test_main_writes_clean_array(self):
         """端到端：targets.jsonl → probe_input.json，脏字段被清洗，数组格式保持。"""
         with tempfile.TemporaryDirectory() as td:
