@@ -127,6 +127,12 @@ jobs:
           docker build -q -t probe-sandbox -f probe-kernel/Dockerfile probe-kernel/
           # 2) 让容器内非 root 用户(uid 10001)可写产物目录
           chmod -R a+rwX runs
+          # 2b) 预创建空 matrix.jsonl：容器内 uid 10001 用 File::create 新建的话
+          #     owner=10001/mode 644，runner 事后 merge-d1 append 会 PermissionError
+          #     （run 50846590408 实证）。runner 先建好并放开权限，容器 File::create
+          #     对已存在文件只截断不改 owner/mode，两侧都能写。
+          : > runs/ci/matrix.jsonl
+          chmod a+rw runs/ci/matrix.jsonl
           # 3) 一次性容器执行；timeout 只是最后的兜底闸（真正的闸在 kernel 内部：
           #    --per-source-secs 单源墙钟 + --global-budget-secs 整轮预算）。
           #    2026-11-19 run 44416491025 曾以 1232s 撞穿 1200s 被 SIGKILL(exit 137)，
