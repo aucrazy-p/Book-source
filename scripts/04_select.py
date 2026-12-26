@@ -2,8 +2,8 @@
 """边际贡献贪心选源：从探测矩阵中选出少量优质源。
 
 算法：
-1. 过滤：只保留 search_ok==True、status==PASSED、risk_level==clean 的源
-   （search_ok 由源自带 checkKeyWord 判定，是「连接正常/搜索有效」主指标）。
+1. 过滤：复用 06_pool._row_ok 作为唯一合格真值（search_ok==True、status==PASSED、
+   risk_level==clean 且搜索污染率 <25%），避免「精选 N」与「新入池 M」口径漂移。
 2. 排序候选按书全先验：长尾命中率（方案 §17.1 B-2「书全主指标」）优先，
    其次腰部、头部，最后响应快。
 3. 贪心：每轮选「边际增量命中书最多」的源；增量 = 该源命中书中未被已选集合覆盖的。
@@ -17,6 +17,7 @@
 输入矩阵兼容两代探测：新一代 Rust CLI 输出 hit_longtail/hit_waist 四层字段，
 老一代 03_probe.py 只有 hit_classic/hit_hot —— 缺失的层按 0 处理，不报错。
 """
+import importlib.util
 import json
 import os
 import sys
@@ -30,12 +31,22 @@ from lib import dump_json, load_jsonl, run_dir
 STOP_GAIN = 0.02
 
 
+def _load_pool_row_ok():
+    """按路径加载 06_pool._row_ok（文件名以数字开头，不能用常规 import）。
+
+    06_pool 顶层无副作用且不反向引用本模块，入池/选源共用同一判定函数。
+    """
+    spec = importlib.util.spec_from_file_location("pool06", os.path.join(HERE, "06_pool.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod._row_ok
+
+
+_row_ok = _load_pool_row_ok()
+
+
 def eligible(rows):
-    ok = [r for r in rows
-          if r.get("search_ok") is True
-          and r.get("status") == "PASSED"
-          and r.get("risk_level") == "clean"]
-    return ok
+    return [r for r in rows if _row_ok(r)]
 
 
 def fullness(r):
