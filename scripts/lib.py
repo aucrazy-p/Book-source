@@ -429,6 +429,11 @@ WEAK_GROUP = re.compile(r"涩|🔞|成人|r18|敏感资源|绅士|刘备|里番|
 EXACT_GROUP = {"h", "h+sp", "hsp", "18", "18+", "18禁", "r18", "成人", "皇叔"}
 GROUP_SEP = re.compile(r"[,，;；|/、\s]+")
 
+# 耽美/百合主向站判定（2026-12-29 用户定案：综合站不动，只剔主向站）
+ADULT_CATEGORY_RE = re.compile(r"耽美|百合")
+ADULT_CATEGORY_MIN_HITS = 2     # 分类标题命中数下限（综合站只挂 1 个入口）
+ADULT_CATEGORY_RATIO = 0.05     # 命中所占分类总数比例下限（256文学 3/596=0.5% 不命中）
+
 
 def load_seed_blacklist():
     """合并仓库内 conf 种子 + 本地技能 blacklist.py（只读抽取）。"""
@@ -472,8 +477,26 @@ def is_blacklisted_domain(domain, seeds):
     return any(domain == b or domain.endswith("." + b) for b in seeds)
 
 
+def _category_titles(s):
+    """取 exploreUrl 里的分类标题（title 字段）。exploreUrl 可能是 JSON 字符串或 list。"""
+    eu = s.get("exploreUrl")
+    if not eu:
+        return []
+    if not isinstance(eu, str):
+        try:
+            eu = json.dumps(eu, ensure_ascii=False)
+        except Exception:
+            eu = str(eu)
+    return re.findall(r'"title"\s*:\s*"([^"]*)"', eu)
+
+
 def is_adult_source(s, pats):
-    """(是否成人源, 命中证据)。名称+URL 强规则，或分组命中弱规则。"""
+    """(是否成人源, 命中证据)。名称+URL 强规则，分组弱规则，或分类主向兜底。
+
+    分类兜底（2026-12-29 用户定案）：名称不含词的站，看 exploreUrl 分类标题里
+    「耽美」「百合」的占比——命中 >=2 个且占比 >=5% 判为耽美/百合主向站。
+    综合站只挂 1 个「耽美」分类入口（命中 1 个）或超大分类站占比极低 → 不命中。
+    """
     blob = (str(s.get("bookSourceName", "") or "") + " " +
             str(s.get("bookSourceUrl", "") or "")).lower()
     for p in pats:
@@ -490,6 +513,11 @@ def is_adult_source(s, pats):
             m = WEAK_GROUP.search(tag)
             if m:
                 return True, "adult_group:" + m.group(0)
+    titles = _category_titles(s)
+    if len(titles) >= ADULT_CATEGORY_MIN_HITS:
+        hits = sum(1 for t in titles if ADULT_CATEGORY_RE.search(t))
+        if hits >= ADULT_CATEGORY_MIN_HITS and hits / len(titles) >= ADULT_CATEGORY_RATIO:
+            return True, "adult_category:耽美百合%d/%d" % (hits, len(titles))
     return False, ""
 
 
