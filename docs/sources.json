@@ -1343,7 +1343,7 @@
   "enabledExplore": false,
   "customOrder": 0,
   "weight": 0,
-  "respondTime": 347,
+  "respondTime": 187,
   "bookUrlPattern": "https://quanben-xiaoshuo\\.com/n/[^/]+/",
   "header": "{\"User-Agent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"Accept\":\"text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8\",\"Accept-Language\":\"zh-CN,zh;q=0.9,en;q=0.8\",\"Accept-Encoding\":\"identity\",\"Referer\":\"https://quanben-xiaoshuo.com/\",\"Upgrade-Insecure-Requests\":\"1\"}",
   "searchUrl": "<js>\nvar sc = \"PAhw7UT1B0a9kQDKZsjIASmOezxYG4CHo5Jyfg2b8FLpEvRr3WtVnlqMidu6oN\";\nfunction enc(str) {\n  var out = \"\";\n  for (var i = 0; i < str.length; i++) {\n    var ch = str.charAt(i);\n    var idx = sc.indexOf(ch);\n    var code = idx < 0 ? ch : sc.charAt((idx + 3) % 62);\n    out += sc.charAt(0) + code + sc.charAt(0);\n  }\n  return out;\n}\nvar ek = encodeURIComponent(String(key));\n\"https://quanben-xiaoshuo.com/?c=book&a=search.json&callback=search&t=\" + new Date().getTime() + \"&keywords=\" + ek + \"&b=\" + encodeURIComponent(enc(ek));\n</js>",
@@ -1390,7 +1390,7 @@
   "exploreUrl": "玄幻::http://www.xvipxs.net/xuanhuanxiaoshuo/\n修真::http://www.xvipxs.net/xiuzhenxiaoshuo/\n都市::http://www.xvipxs.net/dushixiaoshuo/\n穿越::http://www.xvipxs.net/chuanyuexiaoshuo/\n网游::http://www.xvipxs.net/wangyouxiaoshuo/\n科幻::http://www.xvipxs.net/kehuanxiaoshuo/\n其他::http://www.xvipxs.net/qitaxiaoshuo/",
   "header": "{\"User-Agent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"Accept-Language\":\"zh-CN,zh;q=0.9\",\"Referer\":\"http://www.xvipxs.net/\"}",
   "searchUrl": "http://www.xvipxs.net/search.php,{\"method\":\"POST\",\"body\":\"searchkey={{key}}\",\"charset\":\"utf-8\"}",
-  "respondTime": 541,
+  "respondTime": 482,
   "ruleExplore": {
    "bookList": "id.newscontent@tag.ul@tag.li",
    "name": "class.s2@tag.a@text",
@@ -1484,7 +1484,7 @@
   "lastUpdateTime": "1796659231253",
   "_upstream": "yiove:pages",
   "_is_valid": true,
-  "respondTime": 374
+  "respondTime": 233
  },
  {
   "bookSourceComment": "好读小说网（m.hodei.net，www 会 302 到 m）。移动版模板，UTF-8，列表项统一是 .bookbox（.bookimg a 详情+封面、.bookname a 书名、.author 作者、.intro_line 简介、.update 最新章节）。搜索用站内接口 /search/result.html?searchkey=关键词&page=N（表单字段名 searchkey）。详情页只放最新 9 章，完整目录在 /mulu/<id>.html，每页 100 章并带 ?page=N 分页，nextTocUrl 从 div.page 的 select 里数出总页数再拼下一页，全程 try/catch 兜底（旧版用 java.getString 取页码，在 App 端会整页目录报错）。正文在 #nr1 的 p 段落。全站章节匿名可读，未发现登录/VIP 限制，故不配置账号；图像/视频/音频类作品本站不存在，列表规则对纯文字小说通用。",
@@ -1708,7 +1708,7 @@
   "exploreUrl": "",
   "lastUpdateTime": 1721465239981,
   "loginUrl": "",
-  "respondTime": 483,
+  "respondTime": 938,
   "ruleBookInfo": {
    "author": "id.info@tag.p.0@text",
    "coverUrl": "id.fmimg@img@src",
@@ -1797,53 +1797,6 @@
    "nextTocUrl": ".page-link@a@href\n@js:\nnext = [];\nurl = result[0];\nlength = result.length;\np = src.match(/page-link\">1\\/(\\d+)/)||[];\npage = Number(p[1]);\nif(length < page){\n\tfor(i = 2; i <= page; i++){\n\t\tlink = String(url).replace(/_\\d+/,`_${i}`);\n\t\tnext.push(link)\n\t\t}\n\t\tnext;\n\t}else result"
   },
   "searchUrl": "/search.php?q={{key}}&p={{page}}",
-  "weight": 0,
-  "_upstream": "yckceo:fill:1366",
-  "_upstream_name": "「karin」再校验一遍,以及添加,变化不大 RE",
-  "_tier": "fill"
- },
- {
-  "bookSourceComment": "",
-  "bookSourceGroup": "通常书源 📂,快速书源 ⚡",
-  "bookSourceName": "📂⚡东滩小说",
-  "bookSourceType": 0,
-  "bookSourceUrl": "http://www.dongtanxs.com##",
-  "customButton": false,
-  "customOrder": 500,
-  "enabled": true,
-  "enabledCookieJar": true,
-  "enabledExplore": false,
-  "eventListener": false,
-  "header": "{\"User-Agent\": \"Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36\"}",
-  "lastUpdateTime": 1787413443390,
-  "respondTime": 902,
-  "ruleBookInfo": {
-   "author": "[property=\"og:novel:author\"]@content",
-   "coverUrl": "[property=\"og:image\"]@content",
-   "intro": "[property=\"og:description\"]@content",
-   "kind": "[property=\"og:novel:status\"]@content&&[property=\"og:novel:category\"]@content&&[property=\"og:novel:update_time\"]@content",
-   "lastChapter": "[property=\"og:novel:latest_chapter_name\"]",
-   "name": "[property=\"og:novel:book_name\"]@content"
-  },
-  "ruleContent": {
-   "content": "#content@html"
-  },
-  "ruleExplore": {},
-  "ruleSearch": {
-   "author": ".author@text##.*?：",
-   "bookList": ".bookbox",
-   "bookUrl": "h4@a@href",
-   "intro": "img@src",
-   "kind": ".cat@text##.*?：",
-   "lastChapter": ".update@a@text",
-   "name": "h4@text"
-  },
-  "ruleToc": {
-   "chapterList": "dl dd + dt ~ dd a",
-   "chapterName": "text",
-   "chapterUrl": "href"
-  },
-  "searchUrl": "/s.php?ie=utf-8&q={{key}}",
   "weight": 0,
   "_upstream": "yckceo:fill:1366",
   "_upstream_name": "「karin」再校验一遍,以及添加,变化不大 RE",
