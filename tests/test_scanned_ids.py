@@ -134,11 +134,12 @@ class TestScannedIds(unittest.TestCase):
                          "池目标 66 时每轮新探测仍须 50 个（预算约束）")
         self.assertEqual(len(mod.load_state()["scanned_ids"]), 50)
 
-    def test_fill_with_nonempty_pool_caps_total_targets_at_50(self):
-        """回归锁（C2）：池非空时 fill 的 targets 总数（新候选+池内复测）≤50。
+    def test_fill_with_nonempty_pool_caps_targets_at_65(self):
+        """回归锁（C2 更新版）：池非空时 fill 的 targets = 50 新 + ≤15 复测 ≤ 65。
 
         原实现 fill = 50 新 + len(pool) 全量复测，池 65 时单轮 115 个目标，
-        撞穿 1200s 预算被 SIGKILL。此用例锁死总数上限。
+        撞穿 1200s 预算被 SIGKILL。2026-12-30 用户定案：新候选仍 50，
+        另固定留 15 个池内复测名额，总数封顶 65，不能叠加到 115。
         """
         rows = [cand("s%03d" % i) for i in range(1, 201)]
         self._write_candidates("fillpool", rows)
@@ -156,8 +157,10 @@ class TestScannedIds(unittest.TestCase):
         self._write_state(scanned=[], pool_list=pool_list)
         p = mod.plan("fillpool", 66)
         targets = mod.load_jsonl(os.path.join(lib.run_dir("fillpool"), "targets.jsonl"))
-        self.assertLessEqual(len(targets), 50,
-                             "池非空时 targets 总数（新+复测）必须 ≤50，不能叠加到 115")
+        self.assertLessEqual(len(targets), 65,
+                             "池非空时 targets 总数（新+复测）必须 ≤65，不能叠加到 115")
+        self.assertEqual(sum(1 for t in targets if t.get("is_new")), 50)
+        self.assertEqual(len(targets) - sum(1 for t in targets if t.get("is_new")), 15)
         self.assertEqual(p["mode"], "fill")
 
     def test_recheck_caps_targets_at_50(self):

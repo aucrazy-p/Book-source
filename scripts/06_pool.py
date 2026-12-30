@@ -8,8 +8,8 @@
 - 每个源记判定历史（轮次、时间、状态、失败计数），保证「死得快」能被发现。
 
 两种模式（由 pool.json 的 pool 长度决定）：
-  fill    : 池未满 → 本轮探测新候选（跳过已在池/已淘汰/游标之前的），合格者入池
-  recheck : 池已满 → 本轮探测池内全部源，失败者累计，达阈值则移出
+  fill    : 池未满 → 本轮探测 50 新候选 + 15 池内复测；合格者入池，复测坏源淘汰
+  recheck : 池已满 → 本轮轮转复测池内源（≤50），失败者累计，达阈值则移出
 
 状态文件 state/pool.json（跨轮持久化，路径独立于 run_id）：
   pool[]        当前精选源，每条含完整 source 规则体 + 判定历史
@@ -37,8 +37,10 @@ from lib import (TIER_RANK, apply_measured_respond_time, dump_json, dump_jsonl,
                  load_json, load_jsonl, probeable, run_dir, runs_root, site_fingerprint,
                  source_id)
 
-POOL_SIZE = 66      # 精品池目标容量（用户 2026-11-26 定：50 → 66）
-PROBE_BATCH = 50    # 每轮探测数，与池容量解耦（预算 1200s 约束，不能随池涨到 66）
+POOL_SIZE = 66             # 精品池目标容量（用户 2026-11-26 定：50 → 66）
+NEW_CANDIDATE_BATCH = 50   # fill 模式每轮新候选探测数（用户 2026-12-30 定）
+RECHECK_BATCH = 15         # fill 模式每轮池内复测名额（用户 2026-12-30 定：15）
+PROBE_BATCH = 50           # recheck 模式（池满）探测上限，与池容量解耦（预算 1200s 约束）
 FAIL_LIMIT = 2      # 连续 FAILED 达此值移出（真失效）
 BLOCKED_LIMIT = 3   # 连续 BLOCKED 达此值移出（机房 IP 长期连不上，等价于不可用）
 # 搜索污染率门禁（用户 2026-11-21 确认）：no_title_match 占比 ≥25% 判不合格。
@@ -177,13 +179,13 @@ def plan(run_id, size):
 
     if len(st["pool"]) < size:
         mode = "fill"
-        # 每轮固定探 PROBE_BATCH 个新候选（用户规则：每次测 50 个）。
+        # 每轮固定探 NEW_CANDIDATE_BATCH 个新候选（用户 2026-12-30 定：50 新 + 15 复测）。
         # 与池容量 size 解耦：池目标从 50 提到 66 后，若 BATCH=size 会一轮探 66 个，
-        # 撞穿 1200s 探测预算（历史 84 个被 SIGKILL）。故探测数恒定 50。
+        # 撞穿 1200s 探测预算（历史 84 个被 SIGKILL）。新候选恒定 50。
         # 跳过条件按 source_id（scanned_ids ∪ 池中 ∪ 已淘汰），不按数组索引：
         # 候选每轮由采集重生成、顺序会变（合集访问量/上游更新/新补给并入），
         # 旧 cursor 按索引记会漂移 → 重复探或漏探。按 id 记录则顺序怎么变都不重。
-        BATCH = PROBE_BATCH
+        BATCH = NEW_CANDIDATE_BATCH
         scanned = set(st["scanned_ids"])
         picked = []
         for r in clean:
@@ -213,10 +215,9 @@ def plan(run_id, size):
             t["is_new"] = True
             targets.append(t)
         # 池内复测（方案 §19.3 存量复检）：按 last_checked_round 优先复测最久未测的。
-        # 数量受 PROBE_BATCH 总预算约束：本轮 targets = 新候选 + 复测 ≤ 50。
-        # 早期实现是「50 新 + 全池复测」，池 65 时单轮 115 个目标撞穿 1200s
-        # 预算被 SIGKILL；池提到 66 后更危险，故复测只在总预算余量内补位。
-        RECHECK_BATCH = max(0, PROBE_BATCH - len(picked))
+        # 用户 2026-12-30 定：固定留 RECHECK_BATCH=15 个名额，本轮 targets = 50 新 + 15 复测 = 65。
+        # D1 根域门禁先拦约半数，Rust 实探约 30~35 个（实测 77~145s / 1200s 预算）；
+        # 早期「50 新 + 全池复测」池 65 时 115 个目标撞穿 1200s 被 SIGKILL，故复测定量不全量。
         due = sorted(st["pool"], key=lambda p: p.get("last_checked_round", -1))
         for p in due[:RECHECK_BATCH]:
             sid = p["source_id"]
@@ -422,8 +423,16 @@ def commit(run_id, fail_limit, blocked_limit):
     st["round"] += 1
     added = removed = 0
     if mode == "fill":
+        # 本轮 15 个复测目标的结果必须进 fail_streak/blocked_streak 淘汰，
+        # 否则复测只写 history 不淘汰坏源。_recheck 对本轮未测到的源保留不动，
+        # 且此时新候选尚未入池，只处理这 15 个复测目标。先淘汰再补位。
+        gone = _recheck(st, rows, fail_limit, blocked_limit)
+        for name, reason in gone:
+            print("[池]   复测淘汰 %-20s (%s)" % (str(name)[:20], reason))
+        removed = len(gone)
         added = _merge_new(st, rows, by_id, st["size"])
-        print("[池] fill：新入池 %d 个（池内 %d/%d）" % (added, len(st["pool"]), st["size"]))
+        print("[池] fill：新入池 %d 个（池内 %d/%d，复测淘汰 %d）"
+              % (added, len(st["pool"]), st["size"], removed))
     else:
         gone = _recheck(st, rows, fail_limit, blocked_limit)
         removed = len(gone)
