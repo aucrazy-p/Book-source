@@ -87,7 +87,7 @@ class TestComputeNeed(unittest.TestCase):
                                         "content_hash": "h%d" % i,
                                         "risk_level": "clean",
                                         "source": {"searchUrl": "/s?q={key}"}}) + "\n")
-            self.assertEqual(lib.compute_need(sp, cp), 0)
+            self.assertEqual(lib.compute_need(sp, cp, target=100, trigger=50), 0)
 
     def test_pool_empty_collect_100(self):
         with tempfile.TemporaryDirectory() as d:
@@ -98,7 +98,7 @@ class TestComputeNeed(unittest.TestCase):
             # 空池文件
             with open(cp, "w", encoding="utf-8") as f:
                 pass
-            self.assertEqual(lib.compute_need(sp, cp), 100)
+            self.assertEqual(lib.compute_need(sp, cp, target=100, trigger=50), 100)
 
     def test_partial_pool_collect_gap(self):
         with tempfile.TemporaryDirectory() as d:
@@ -112,7 +112,7 @@ class TestComputeNeed(unittest.TestCase):
                                         "content_hash": "h%d" % i,
                                         "risk_level": "clean",
                                         "source": {"searchUrl": "/s?q={key}"}}) + "\n")
-            self.assertEqual(lib.compute_need(sp, cp), 80)
+            self.assertEqual(lib.compute_need(sp, cp, target=100, trigger=50), 80)
 
     def test_known_in_pool_not_counted(self):
         with tempfile.TemporaryDirectory() as d:
@@ -127,7 +127,7 @@ class TestComputeNeed(unittest.TestCase):
                                         "risk_level": "clean",
                                         "source": {"searchUrl": "/s?q={key}"}}) + "\n")
             # 20 条里 2 条已扫 → 可用 18 → need=82
-            self.assertEqual(lib.compute_need(sp, cp), 82)
+            self.assertEqual(lib.compute_need(sp, cp, target=100, trigger=50), 82)
 
 
     def test_quarantine_not_counted(self):
@@ -142,13 +142,49 @@ class TestComputeNeed(unittest.TestCase):
                                         "content_hash": "h%d" % i,
                                         "risk_level": "quarantine"}) + "\n")
             # 50 条全是 quarantine → 可用 0 → need=100
-            self.assertEqual(lib.compute_need(sp, cp), 100)
+            self.assertEqual(lib.compute_need(sp, cp, target=100, trigger=50), 100)
 
     def test_missing_files_mean_empty_pool(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(lib.compute_need(
                 os.path.join(d, "no-state.json"),
-                os.path.join(d, "no-pool.jsonl")), 100)
+                os.path.join(d, "no-pool.jsonl"), target=100, trigger=50), 100)
+
+
+class TestNeedDefaults(unittest.TestCase):
+    """2026-12-31 水位 150/90：与预筛出队量（约 82 条/轮）对齐。"""
+
+    def _write_pool(self, d, n):
+        sp = os.path.join(d, "pool.json")
+        cp = os.path.join(d, "candidate_pool.jsonl")
+        with open(sp, "w", encoding="utf-8") as f:
+            json.dump({"scanned_ids": [], "pool": [], "retired": {}}, f)
+        with open(cp, "w", encoding="utf-8") as f:
+            for i in range(n):
+                f.write(json.dumps({"source_id": "s%d" % i,
+                                    "content_hash": "h%d" % i,
+                                    "risk_level": "clean",
+                                    "source": {"searchUrl": "/s?q={key}"}}) + "\n")
+        return sp, cp
+
+    def test_defaults_are_150_90(self):
+        with tempfile.TemporaryDirectory() as d:
+            sp, cp = self._write_pool(d, 90)
+            self.assertEqual(lib.compute_need(sp, cp), 0)
+        with tempfile.TemporaryDirectory() as d:
+            sp, cp = self._write_pool(d, 89)
+            self.assertEqual(lib.compute_need(sp, cp), 61)
+        with tempfile.TemporaryDirectory() as d:
+            sp, cp = self._write_pool(d, 0)
+            self.assertEqual(lib.compute_need(sp, cp), 150)
+
+    def test_collect_cli_defaults_match_lib(self):
+        """collect_yckceo.py need 的 CLI 默认参数与 lib 水位一致。"""
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        src = open(os.path.join(root, "scripts", "collect_yckceo.py"),
+                   encoding="utf-8").read()
+        self.assertIn('_arg("--target", 150)', src)
+        self.assertIn('_arg("--trigger", 90)', src)
 
 
 
@@ -183,7 +219,7 @@ class TestProbeable(unittest.TestCase):
                                         "risk_level": "clean",
                                         "source": {}}) + "\n")
             # 50 条都无 searchUrl → plan 探不了 → need=100
-            self.assertEqual(lib.compute_need(sp, cp), 100)
+            self.assertEqual(lib.compute_need(sp, cp, target=100, trigger=50), 100)
 
 
 if __name__ == "__main__":

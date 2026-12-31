@@ -218,12 +218,16 @@ def probeable(rec):
     return bool(isinstance(src, dict) and src.get("searchUrl"))
 
 
-def compute_need(state_path, pool_path, target=100, trigger=50):
+def compute_need(state_path, pool_path, target=150, trigger=90):
     """计算本轮需要补采多少条候选（spec §7 步骤②）。
 
     可用条数 = 候选池里未被 scanned/pool/retired 命中的条数。
     available >= trigger → need=0（够一轮探测，不采集）
     否则 need = target − available
+
+    水位 2026-12-31 抬到 150/90：D1 根域门禁前置后每轮预筛出队约 82 条
+    （凑 50 个可达新源，实测可达率 ~61%），旧 100/50 会让候选池长期贴着
+    5~18 条、每天触发补采且可达率一跌破 50% 就凑不满 50 个新源。
     """
     known = load_known_from_file(state_path)
     available = 0

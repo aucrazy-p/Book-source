@@ -704,9 +704,11 @@ def main():
         pool = (sys.argv[sys.argv.index("--pool") + 1]
                 if "--pool" in sys.argv else
                 os.path.join(_lib.runs_root(), "_state", "candidate_pool.jsonl"))
+        # 水位 150/90（2026-12-31）：与预筛出队量（约 82 条/轮）对齐，
+        # 见 lib.compute_need 注释。与 lib 默认值保持一致。
         need = _lib.compute_need(state, pool,
-                                 target=_arg("--target", 100),
-                                 trigger=_arg("--trigger", 50))
+                                 target=_arg("--target", 150),
+                                 trigger=_arg("--trigger", 90))
         print(need)
         return
 
