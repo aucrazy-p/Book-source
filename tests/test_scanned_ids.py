@@ -49,7 +49,10 @@ class TestScannedIds(unittest.TestCase):
         self.td = tempfile.mkdtemp()
         self.state_path = os.path.join(self.td, "_state", "pool.json")
         self.ctx = mock.patch.dict(os.environ, {"LEGADO_SY_RUNS_DIR": self.td}), \
-                   mock.patch.object(mod, "STATE_PATH", self.state_path)
+                   mock.patch.object(mod, "STATE_PATH", self.state_path), \
+                   mock.patch.object(mod, "root_reachable_many",
+                                     side_effect=lambda urls, *a, **kw:
+                                     {u: (True, "ok") for u in urls})
         for c in self.ctx:
             c.start()
         os.makedirs(os.path.dirname(self.state_path), exist_ok=True)

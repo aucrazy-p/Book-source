@@ -59,6 +59,14 @@ def matrix_row(sid, status="FAILED"):
 
 
 class TestRecheckQuota(unittest.TestCase):
+    def setUp(self):
+        # 根域预筛在 plan 里并发执行；单测不触网，统一视为可达。
+        self._reach = mock.patch.object(
+            P, "root_reachable_many",
+            side_effect=lambda urls, *a, **kw: {u: (True, "ok") for u in urls})
+        self._reach.start()
+        self.addCleanup(self._reach.stop)
+
     def test_batch_constants(self):
         self.assertEqual(P.NEW_CANDIDATE_BATCH, 50)
         self.assertEqual(P.RECHECK_BATCH, 15)

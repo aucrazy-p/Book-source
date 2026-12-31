@@ -34,13 +34,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 from lib import (TIER_RANK, apply_measured_respond_time, dump_json, dump_jsonl,
-                 load_json, load_jsonl, probeable, run_dir, runs_root, site_fingerprint,
-                 source_id)
+                 load_json, load_jsonl, probeable, root_reachable_many, run_dir,
+                 runs_root, site_fingerprint, source_id)
 
 POOL_SIZE = 66             # 精品池目标容量（用户 2026-11-26 定：50 → 66）
 NEW_CANDIDATE_BATCH = 50   # fill 模式每轮新候选探测数（用户 2026-12-30 定）
 RECHECK_BATCH = 15         # fill 模式每轮池内复测名额（用户 2026-12-30 定：15）
 PROBE_BATCH = 50           # recheck 模式（池满）探测上限，与池容量解耦（预算 1200s 约束）
+ROOT_PRECHECK = True       # D1 根域门禁前置（用户 2026-12-31 定）：出队前先筛够 50 个可达新源
+PRECHECK_BATCH = 100       # 每批并发预筛候选数（按 ~50% 不可达率，一批基本补足 50）
 FAIL_LIMIT = 2      # 连续 FAILED 达此值移出（真失效）
 BLOCKED_LIMIT = 3   # 连续 BLOCKED 达此值移出（机房 IP 长期连不上，等价于不可用）
 # 搜索污染率门禁（用户 2026-11-21 确认）：no_title_match 占比 ≥25% 判不合格。
@@ -187,37 +189,58 @@ def plan(run_id, size):
         # 旧 cursor 按索引记会漂移 → 重复探或漏探。按 id 记录则顺序怎么变都不重。
         BATCH = NEW_CANDIDATE_BATCH
         scanned = set(st["scanned_ids"])
+        remaining = [r for r in clean
+                     if r["source_id"] not in scanned
+                     and r["source_id"] not in pool_ids
+                     and r["source_id"] not in retired]
         picked = []
-        for r in clean:
-            if len(picked) >= BATCH:
-                break
-            sid = r["source_id"]
-            if sid in scanned or sid in pool_ids or sid in retired:
-                continue
-            picked.append(r)
-        # 本轮 picked 的 id 记入 scanned_ids，顺序无关。
-        picked_ids = {r["source_id"] for r in picked}
-        st["scanned_ids"] = list(dict.fromkeys(st["scanned_ids"] + list(picked_ids)))
-        # 候选池出队：与 scanned_ids 同步删掉这 50 条（spec §5.1）。
+        checked_ids = []
+        n_unreachable = 0
+        idx = 0
+        # D1 根域门禁前置（2026-12-31 用户定案）：出队前并发预筛，凑够 50 个根域可达
+        # 的新候选再送 Rust，避免旧流程「先出队 50 → D1 拦掉约一半 → 只探 26 个」的浪费。
+        # 被检过的候选（含不可达）统一记入 scanned_ids 并出队，下轮不会重复探。
+        while len(picked) < BATCH and idx < len(remaining):
+            chunk = remaining[idx:idx + max(PRECHECK_BATCH, BATCH)]
+            idx += len(chunk)
+            urls = [str((r.get("source") or {}).get("bookSourceUrl", "")) for r in chunk]
+            reach = root_reachable_many(urls) if ROOT_PRECHECK else {u: (True, "ok") for u in urls}
+            for r in chunk:
+                u = str((r.get("source") or {}).get("bookSourceUrl", ""))
+                checked_ids.append(r["source_id"])
+                ok, _why = reach[u]
+                if ok:
+                    picked.append(r)
+                    if len(picked) >= BATCH:
+                        break
+                else:
+                    n_unreachable += 1
+        if ROOT_PRECHECK:
+            print("[预筛] 根域可达 %d / 已检 %d（拦掉 %d）→ 补足 %d 个新候选"
+                  % (len(picked), len(checked_ids), n_unreachable, BATCH))
+        # 本轮所有检查过的 id 记入 scanned_ids，顺序无关。
+        st["scanned_ids"] = list(dict.fromkeys(st["scanned_ids"] + checked_ids))
+        # 候选池出队：与 scanned_ids 同步删掉本轮检过的全部候选（spec §5.1）。
         # 池文件在 runs/_state/，随 artifact 跨轮；缺文件不报错。
         pool_file = os.path.join(runs_root(), "_state", "candidate_pool.jsonl")
-        if picked_ids and os.path.exists(pool_file):
-            evict_from_candidate_pool(pool_file, picked_ids)
+        if checked_ids and os.path.exists(pool_file):
+            evict_from_candidate_pool(pool_file, set(checked_ids))
             print("[池] 候选池出队 %d 条（剩 %d 条跨轮留存）"
-                  % (len(picked_ids), sum(1 for _ in open(pool_file, encoding="utf-8")
-                                          if _.strip())))
+                  % (len(checked_ids), sum(1 for _ in open(pool_file, encoding="utf-8")
+                                           if _.strip())))
         # cursor 仅保留写（看板/历史报告字段兼容），不再用于选源判定。
         i = len(clean)
         # 出口白名单冷启动（方案 §3.3.1）：新候选首轮标 is_new，强制 observe 一轮。
+        # d1_prechecked 标记已过出队前根域门禁，make_probe_input 不再重复探新源。
         targets = []
         for t in picked:
             t = dict(t)
             t["is_new"] = True
+            t["d1_prechecked"] = True
             targets.append(t)
         # 池内复测（方案 §19.3 存量复检）：按 last_checked_round 优先复测最久未测的。
         # 用户 2026-12-30 定：固定留 RECHECK_BATCH=15 个名额，本轮 targets = 50 新 + 15 复测 = 65。
-        # D1 根域门禁先拦约半数，Rust 实探约 30~35 个（实测 77~145s / 1200s 预算）；
-        # 早期「50 新 + 全池复测」池 65 时 115 个目标撞穿 1200s 被 SIGKILL，故复测定量不全量。
+        # 老源不加 d1_prechecked：在 make_probe_input 仍走 D1，拦掉补 FAILED 累计 fail_streak。
         due = sorted(st["pool"], key=lambda p: p.get("last_checked_round", -1))
         for p in due[:RECHECK_BATCH]:
             sid = p["source_id"]

@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -86,8 +87,14 @@ class TestPlanOrdering(unittest.TestCase):
         self._orig_rundir = pool.run_dir
         pool.STATE_PATH = os.path.join(self.dir, "_state", "pool.json")
         pool.run_dir = lambda rid: self.dir
+        # 仅测 tier 排序，预筛统一视为可达，不触网
+        self._reach = mock.patch.object(
+            pool, "root_reachable_many",
+            side_effect=lambda urls, *a, **kw: {u: (True, "ok") for u in urls})
+        self._reach.start()
 
     def tearDown(self):
+        self._reach.stop()
         pool.STATE_PATH = self._orig_state
         pool.run_dir = self._orig_rundir
         self.tmp.cleanup()

@@ -5,11 +5,13 @@
 decode_body 思路，改为独立可复用函数；不修改技能原文件。
 纯标准库，Python 3.8+。
 """
+import concurrent.futures
 import hashlib
 import json
 import os
 import re
 import ssl
+import urllib.error
 import urllib.parse
 from urllib.request import Request, build_opener, HTTPSHandler, ProxyHandler
 
@@ -53,6 +55,52 @@ def extract_domain(url):
     u = str(url).split("#")[0].strip()
     m = re.match(r"https?://([^/:]+)", u, re.I)
     return m.group(1).lower() if m else ""
+
+
+ROOT_TIMEOUT_SEC = 5
+ROOT_PRECHECK_WORKERS = 8
+_ROOT_UA = "Mozilla/5.0 (compatible; BookSourceProbe/1.0)"
+
+
+def root_reachable(url, timeout=ROOT_TIMEOUT_SEC):
+    """探测 bookSourceUrl 主域是否可达。返回 (ok: bool, reason: str)。
+
+    只拦明确失效（5xx / 网络错误 / 超时）；4xx 与 301/302 跳转视为可达。
+    2026-12-31 从 make_probe_input 迁入 lib，供 06_pool.plan 出队前预筛共用；
+    单测可 mock urllib.request.urlopen 或本函数，不真发网络请求。
+    """
+    host = extract_domain(url)
+    if not host:
+        return False, "no_domain"
+    m = re.match(r"https?://", str(url), re.I)
+    scheme = m.group(0).lower() if m else "http://"
+    target = scheme + host + "/"
+    req = Request(target, headers={"User-Agent": _ROOT_UA})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            code = resp.getcode()
+            if code is None or code < 500:
+                return True, "ok"
+            return False, "http_%d" % code
+    except urllib.error.HTTPError as e:
+        if 400 <= e.code < 500:
+            return True, "http_%d" % e.code
+        return False, "http_%d" % e.code
+    except Exception as e:
+        return False, "error:%s" % type(e).__name__
+
+
+def root_reachable_many(urls, workers=ROOT_PRECHECK_WORKERS, timeout=ROOT_TIMEOUT_SEC):
+    """并发探测一组 URL 的根域可达性，返回 {url: (ok, reason)}。
+
+    8 线程 + 5s 超时：把 100 条候选的串行 8s 超时（~150s）压到 ~20-30s。
+    """
+    uniq = list(dict.fromkeys(str(u or "") for u in urls))
+    if not uniq:
+        return {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+        results = list(ex.map(lambda u: root_reachable(u, timeout), uniq))
+    return dict(zip(uniq, results))
 
 
 def normalize_url(url):
