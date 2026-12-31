@@ -893,7 +893,7 @@
   "enabledExplore": false,
   "eventListener": false,
   "lastUpdateTime": 1794320974675,
-  "respondTime": 2395,
+  "respondTime": 2579,
   "ruleBookInfo": {
    "author": "class.block_txt2@tag.a.2@text",
    "coverUrl": "class.block_img2@tag.img@src",
@@ -939,7 +939,7 @@
   "enabledExplore": false,
   "eventListener": false,
   "lastUpdateTime": 1793137424989,
-  "respondTime": 485,
+  "respondTime": 505,
   "ruleBookInfo": {
    "author": "id.info@tag.p.0@text",
    "intro": "id.intro@tag.p@text##(作者：.+所写的.+无弹窗免费全文阅读为转载作品,章节由网友发布。|推荐地址：http://www.badaoge.la/book/.+)",
@@ -985,7 +985,7 @@
   "exploreUrl": "[{\"title\":\"玄幻奇幻\",\"url\":\"/wuji345/\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"仙侠武侠\",\"url\":\"/wuji342/\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"都市重生\",\"url\":\"/wuji341/\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"历史军事\",\"url\":\"/wuji348/\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"科幻未来\",\"url\":\"/wuji343/\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"灵异悬疑\",\"url\":\"/wuji349/\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"女生言情\",\"url\":\"/wuji344/\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"二次元\",\"url\":\"/wuji346/\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"游戏竞技\",\"url\":\"/wuji347/\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}}]",
   "header": "{\"User-Agent\":\"Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36\",\"Referer\":\"http://m.wjzxchina.com/\",\"Accept\":\"text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8\",\"Accept-Language\":\"zh-CN,zh;q=0.9,en;q=0.8\"}",
   "lastUpdateTime": 1789964083566,
-  "respondTime": 23580,
+  "respondTime": 2556,
   "ruleBookInfo": {
    "author": "class.B.b0@tag.dd.1@tag.span.0@text##作者：",
    "coverUrl": "class.B.b0@class.imgB@tag.img@src",
@@ -1041,7 +1041,7 @@
   "exploreUrl": "[{\"title\":\"玄幻小说\",\"url\":\"/sort/1_{{page}}/\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"仙侠小说\",\"url\":\"/sort/2_{{page}}/\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"都市小说\",\"url\":\"/sort/3_{{page}}/\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"历史小说\",\"url\":\"/sort/4_{{page}}/\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"游戏小说\",\"url\":\"/sort/5_{{page}}/\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"科幻小说\",\"url\":\"/sort/6_{{page}}/\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"其他小说\",\"url\":\"/sort/7_{{page}}/\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":1}}]",
   "header": "{ \"User-Agent\": \"Mozilla/5.0 (Linux; Android 9) Mobile Safari/537.36\"}",
   "lastUpdateTime": 1785478377797,
-  "respondTime": 1750,
+  "respondTime": 1903,
   "ruleBookInfo": {
    "author": "class.block_txt2@p.2@a@text",
    "coverUrl": "img@src",
@@ -1151,7 +1151,7 @@
   "enabledExplore": false,
   "eventListener": false,
   "lastUpdateTime": 1787214019794,
-  "respondTime": 350,
+  "respondTime": 400,
   "ruleBookInfo": {
    "author": "class.novelinfo-l@tag.li.0@text##作者：",
    "coverUrl": "class.novelinfo-r@tag.a@tag.img@src",
@@ -1196,7 +1196,7 @@
   "enabledExplore": false,
   "eventListener": false,
   "lastUpdateTime": 1780209725883,
-  "respondTime": 454,
+  "respondTime": 571,
   "ruleBookInfo": {
    "author": "class.fix@p.0@text##作者：",
    "coverUrl": "img@src",
@@ -1981,7 +1981,7 @@
   "exploreUrl": "[{\"title\":\"玄幻小说\",\"url\":\"/sort/1_{{page}}/\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"仙侠小说\",\"url\":\"/sort/2_{{page}}/\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"都市小说\",\"url\":\"/sort/3_{{page}}/\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"历史小说\",\"url\":\"/sort/4_{{page}}/\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"游戏小说\",\"url\":\"/sort/5_{{page}}/\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"科幻小说\",\"url\":\"/sort/6_{{page}}/\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"其他小说\",\"url\":\"/sort/7_{{page}}/\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":1}}]",
   "header": "{ \"User-Agent\": \"Mozilla/5.0 (Linux; Android 9) Mobile Safari/537.36\"}",
   "lastUpdateTime": 1682910548226,
-  "respondTime": 378,
+  "respondTime": 396,
   "ruleBookInfo": {
    "author": "class.block_txt2@p.2@a@text",
    "coverUrl": "img@src",
@@ -2017,86 +2017,6 @@
   "weight": 0,
   "_upstream": "yckceo:fill:1369",
   "_upstream_name": "书源备份20261218",
-  "_tier": "fill"
- },
- {
-  "bookSourceComment": "",
-  "bookSourceGroup": "",
-  "bookSourceName": "🎃何以笙箫默🎃",
-  "bookSourceType": 0,
-  "bookSourceUrl": "http://www.yetianlian.net#🎃",
-  "bookUrlPattern": "",
-  "concurrentRate": "",
-  "coverDecodeJs": "",
-  "customButton": false,
-  "customOrder": 860,
-  "enabled": true,
-  "enabledCookieJar": true,
-  "enabledExplore": true,
-  "eventListener": false,
-  "exploreUrl": "",
-  "header": "",
-  "lastUpdateTime": 0,
-  "loginCheckJs": "",
-  "loginUi": "",
-  "loginUrl": "",
-  "respondTime": 2389,
-  "ruleBookInfo": {
-   "author": "class.small@tag.span.0@text",
-   "canReName": "",
-   "coverUrl": "",
-   "init": "",
-   "intro": "class.intro@text",
-   "kind": "class.small@tag.span.1@text",
-   "lastChapter": "class.last@tag.a@text",
-   "name": " class.info@tag.h2@text",
-   "tocUrl": "",
-   "wordCount": "class.small@tag.span.3@text"
-  },
-  "ruleContent": {
-   "content": "class.showtxt@html",
-   "imageStyle": "",
-   "nextContentUrl": "text.下一章@href",
-   "replaceRegex": "",
-   "sourceRegex": "",
-   "webJs": ""
-  },
-  "ruleExplore": {
-   "author": "",
-   "bookList": "",
-   "bookUrl": "",
-   "coverUrl": "",
-   "intro": "",
-   "kind": "",
-   "lastChapter": "",
-   "name": "",
-   "wordCount": ""
-  },
-  "ruleSearch": {
-   "author": "class.bookinfo@class.author@text",
-   "bookList": "class.bookbox",
-   "bookUrl": "class.bookname@tag.a@href",
-   "coverUrl": "tag.img@src",
-   "intro": "",
-   "kind": "class.bookinfo@class.cat@text",
-   "lastChapter": "class.bookinfo@class.update@tag.a@text",
-   "name": "class.bookname@tag.a@text",
-   "wordCount": ""
-  },
-  "ruleToc": {
-   "chapterList": "class.listmain@tag.dd",
-   "chapterName": "tag.a@text",
-   "chapterUrl": "tag.a@href",
-   "isVip": "",
-   "isVolume": "",
-   "nextTocUrl": "",
-   "updateTime": ""
-  },
-  "searchUrl": "http://www.yetianlian.net/s.php?ie=utf-8&q={{key}}",
-  "variableComment": "",
-  "weight": 1,
-  "_upstream": "yckceo:fill:1205",
-  "_upstream_name": "7月25日更新，自用917书源",
   "_tier": "fill"
  },
  {
@@ -2198,7 +2118,7 @@
   "enabledCookieJar": true,
   "enabledExplore": true,
   "lastUpdateTime": "1738949245910",
-  "respondTime": 558,
+  "respondTime": 503,
   "ruleBookInfo": {
    "author": "[property$=author]@content",
    "coverUrl": "[property$=image]@content",
@@ -2246,7 +2166,7 @@
   "enabledExplore": true,
   "exploreUrl": "全部::/xclass/0/{{page}}.html\n玄幻::/xclass/1/{{page}}.html\n修真::/xclass/2/{{page}}.html\n都市::/xclass/3/{{page}}.html\n穿越::/xclass/4/{{page}}.html\n网游::/xclass/5/{{page}}.html\n科幻::/xclass/6/{{page}}.html\n其他::/xclass/7/{{page}}.html",
   "lastUpdateTime": 1690254803962,
-  "respondTime": 1139,
+  "respondTime": 1004,
   "ruleBookInfo": {
    "author": ".p1@text",
    "coverUrl": "img@src",
