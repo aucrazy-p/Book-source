@@ -2,7 +2,7 @@
 """精选池维护：跨轮累积优质源，恒定维持 POOL_SIZE 个，死源淘汰后补新。
 
 规则（用户定义）：
-- 精选池固定 N 个（默认 50）。
+- 精选池固定 N 个（默认 45）。
 - 每轮测一批候选：把「合格」的源并入池，直到池满。
 - 池满后，下一轮改为「复测池内源」；连续失败达阈值的移出池，再用新候选补满。
 - 每个源记判定历史（轮次、时间、状态、失败计数），保证「死得快」能被发现。
@@ -17,7 +17,7 @@
   cursor        候选池扫描游标（fill 模式从此处继续取新源）
 
 子命令：
-  python 06_pool.py plan <run_id> [--size 50]
+  python 06_pool.py plan <run_id> [--size 45]
       → 依据 pool 状态决定本轮模式，写 runs/<run_id>/round_plan.json
         {mode, targets:[{source_id, source, domain, ...}], size}
   python 06_pool.py commit <run_id> [--fail 2] [--blocked 3]
@@ -37,7 +37,7 @@ from lib import (TIER_RANK, apply_measured_respond_time, dump_json, dump_jsonl,
                  load_json, load_jsonl, probeable, root_reachable_many, run_dir,
                  runs_root, site_fingerprint, source_id)
 
-POOL_SIZE = 66             # 精品池目标容量（用户 2026-11-26 定：50 → 66）
+POOL_SIZE = 45             # 精品池目标容量（用户 2026-12-31 定：66 → 45，贴近实际供给与稳态）
 NEW_CANDIDATE_BATCH = 50   # fill 模式每轮新候选探测数（用户 2026-12-30 定）
 RECHECK_BATCH = 15         # fill 模式每轮池内复测名额（用户 2026-12-30 定：15）
 PROBE_BATCH = 50           # recheck 模式（池满）探测上限，与池容量解耦（预算 1200s 约束）
@@ -182,7 +182,7 @@ def plan(run_id, size):
     if len(st["pool"]) < size:
         mode = "fill"
         # 每轮固定探 NEW_CANDIDATE_BATCH 个新候选（用户 2026-12-30 定：50 新 + 15 复测）。
-        # 与池容量 size 解耦：池目标从 50 提到 66 后，若 BATCH=size 会一轮探 66 个，
+        # 与池容量 size 解耦：历史上 BATCH=size，池 50→66 时一轮探 66 个，
         # 撞穿 1200s 探测预算（历史 84 个被 SIGKILL）。新候选恒定 50。
         # 跳过条件按 source_id（scanned_ids ∪ 池中 ∪ 已淘汰），不按数组索引：
         # 候选每轮由采集重生成、顺序会变（合集访问量/上游更新/新补给并入），
@@ -263,7 +263,8 @@ def plan(run_id, size):
     else:
         mode = "recheck"
         # 轮转复测：每轮最多 PROBE_BATCH 个，按 last_checked_round 优先测最久未测的。
-        # 池目标 66 > 探测预算 50，若全量复测会撞穿 1200s（同 C2），故分两轮轮转。
+        # 当前池目标 45 ≤ PROBE_BATCH 50，满池一轮即可全测（~270s，远低于 1200s 预算）；
+        # 历史池目标 66 > 50 时曾按两轮轮转，保留 due[:PROBE_BATCH] 上限以兼容未来调大容量。
         targets = []
         due = sorted(st["pool"], key=lambda p: p.get("last_checked_round", -1))
         for p in due[:PROBE_BATCH]:
@@ -275,7 +276,7 @@ def plan(run_id, size):
                 "risk_level": "clean", "source": p["source"],
             })
             # 消费 observe 标记 + 登记本轮轮次，下一轮 due 排序会把刚测过的排后面，
-            # 保证轮转覆盖全池（池 66 约两轮一轮回）。
+            # 保证轮转覆盖全池（池 45 一轮全测，池 > PROBE_BATCH 时按轮次轮转）。
             p["pending_observe"] = False
             p["last_checked_round"] = st["round"]
 
