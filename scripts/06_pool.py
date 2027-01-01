@@ -435,6 +435,54 @@ def _refresh_respond_times(st, rows):
     return n
 
 
+def _site_keep_key(p, rows_by_id):
+    """同源组保留优先级（越大越优先保留）：本轮合格 > 无失败累计 > 历史最近验活。"""
+    r = rows_by_id.get(p["source_id"])
+    ok = 1 if (r and _row_ok(r)) else 0
+    hist = p.get("history") or []
+    last_ok = 1 if (hist and hist[-1].get("status") == "PASSED") else 0
+    return (
+        ok,
+        -int(p.get("fail_streak", 0) or 0),
+        -int(p.get("blocked_streak", 0) or 0),
+        last_ok,
+        p.get("last_checked_round", -1),
+    )
+
+
+def _dedup_by_site(pool, retired, round_no, rows_by_id):
+    """出口同源去重：池内同 site_fingerprint 只留最健康的一条，其余移出并记 retired。
+
+    补齐 2026-12-21 的 D2 同源去重只覆盖 _merge_new（新入池）、不扫存量的缺口：
+    历史遗留的同源变体（如 rulianshi.cn 与 rulianshi.cc 指纹相同）不会自己消失。
+    调在风险/成人/污染率过滤之后，坏源已先被清掉，不会占住保留名额。
+    算不出指纹的源跳过判定，不误伤。
+    """
+    groups = {}
+    for p in pool:
+        fp = site_fingerprint(p.get("source") or {})
+        if fp:
+            groups.setdefault(fp, []).append(p)
+    removed = []
+    drop = set()
+    for fp, items in groups.items():
+        if len(items) < 2:
+            continue
+        ranked = sorted(items, key=lambda p: _site_keep_key(p, rows_by_id), reverse=True)
+        winner = ranked[0]
+        keep_tag = winner.get("domain") or winner.get("bookSourceName") or "?"
+        for p in ranked[1:]:
+            reason = "same_site:%s(keep:%s)" % (fp, keep_tag)
+            retired[p["source_id"]] = {
+                "reason": reason, "name": p.get("bookSourceName"),
+                "domain": p.get("domain"), "at": _now(), "round": round_no}
+            drop.add(p["source_id"])
+            removed.append((p.get("bookSourceName"), reason))
+    if not removed:
+        return pool, []
+    return [p for p in pool if p["source_id"] not in drop], removed
+
+
 def commit(run_id, fail_limit, blocked_limit):
     d = run_dir(run_id)
     st = load_state()
@@ -554,6 +602,15 @@ def commit(run_id, fail_limit, blocked_limit):
               % len(guard_blocks))
         for name, reason, n in guard_blocks[:10]:
             print("   - %-20s risk=%s blocked=%d" % (str(name)[:20], reason, n))
+
+    # 出口同源去重（2027-01-01 用户定案）：清掉历史遗留的同指纹重复源，
+    # 保留本轮最健康的一条（本轮合格 > 无失败累计 > 历史最近验活）。
+    st["pool"], site_removed = _dedup_by_site(st["pool"], st["retired"], st["round"], rows_by_id)
+    if site_removed:
+        print("[池] 出口同源去重：移出 %d 个（池内剩 %d）"
+              % (len(site_removed), len(st["pool"])))
+        for name, reason in site_removed:
+            print("   - %-20s (%s)" % (str(name)[:20], reason))
 
     save_state(st)
 
