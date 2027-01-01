@@ -34,7 +34,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 from lib import (TIER_RANK, apply_measured_respond_time, dump_json, dump_jsonl,
-                 load_json, load_jsonl, probeable, root_reachable_many, run_dir,
+                 extract_domain, is_blacklisted_domain, load_json, load_jsonl,
+                 load_seed_blacklist, probeable, root_reachable_many, run_dir,
                  runs_root, site_fingerprint, source_id)
 
 POOL_SIZE = 45             # 精品池目标容量（用户 2026-12-31 定：66 → 45，贴近实际供给与稳态）
@@ -96,6 +97,21 @@ def _adult_blocker():
     except Exception as e:
         print("[池] 警告：成人过滤规则加载失败（%s），本轮跳过二次过滤" % e)
         return (lambda s: (False, "")), 0
+
+
+def _seed_blacklist():
+    """加载种子域名黑名单（conf/blacklist_seeds.txt）。
+
+    入口 02_normalize 已拦新候选，但池内存量源不会自己消失——出口按
+    bookSourceUrl 域再扫一遍，命中即移出（2027-01-01 用户定：
+    rouwenwu3.com 加黑后仍留在池里）。加载失败返回空集，不拖垮导出。
+    """
+    try:
+        seeds, _ = load_seed_blacklist()
+        return set(seeds or ())
+    except Exception as e:
+        print("[池] 警告：域名黑名单加载失败（%s），本轮跳过黑名单过滤" % e)
+        return set()
 
 # 状态文件：放在 runs 根目录，跨 run_id 共享
 STATE_PATH = os.path.join(runs_root(), "_state", "pool.json")
@@ -522,6 +538,7 @@ def commit(run_id, fail_limit, blocked_limit):
     # 命中即移出池并记入 retired，确保 docs/sources.json 只含 clean 源。
     # 风险来源：matrix 的 risk_level（L4 行为观测）写回池内 history，取最近一次。
     is_adult, n_rules = _adult_blocker()
+    seed_bl = _seed_blacklist()
     risk_by_id = {r["source_id"]: r.get("risk_level") for r in rows}
     status_by_id = {r["source_id"]: r.get("status") for r in rows}
     rows_by_id = {r["source_id"]: r for r in rows}
@@ -538,9 +555,15 @@ def commit(run_id, fail_limit, blocked_limit):
     safety_removed = []
     guard_blocks = []
     for p in st["pool"]:
-        hit, ev = is_adult(p.get("source", {}))
+        src = p.get("source") or {}
+        hit, ev = is_adult(src)
+        bl_dom = extract_domain(str(src.get("bookSourceUrl", "") or ""))
         if hit:
             reason = "adult_filter:" + ev
+            risk = None
+        elif bl_dom and is_blacklisted_domain(bl_dom, seed_bl):
+            # 种子域名黑名单出口兜底：清掉黑名单上线前已入池的存量源（2027-01-01）
+            reason = "blacklist_filter:" + bl_dom
             risk = None
         else:
             # 只在本轮测到该源且有明确非 clean 判定时才移出；本轮没测到的保留不动。
@@ -593,10 +616,12 @@ def commit(run_id, fail_limit, blocked_limit):
         # 混在一句里容易被误读成"移出 N 个成人源"（历史日志就出现过这个歧义）。
         n_adult = sum(1 for _, r in safety_removed if r.startswith("adult_filter:"))
         n_mismatch = sum(1 for _, r in safety_removed if r.startswith("mismatch_filter:"))
-        n_risk = len(safety_removed) - n_adult - n_mismatch
+        n_blacklist = sum(1 for _, r in safety_removed if r.startswith("blacklist_filter:"))
+        n_risk = len(safety_removed) - n_adult - n_mismatch - n_blacklist
         print("[池] 二次安全过滤：移出 %d 个（成人规则命中 %d 个 / 污染率超标 %d 个 / "
-              "risk 过滤 %d 个；规则库 %d 条），池内剩 %d"
-              % (len(safety_removed), n_adult, n_mismatch, n_risk, n_rules, len(st["pool"])))
+              "域名黑名单 %d 个 / risk 过滤 %d 个；规则库 %d 条），池内剩 %d"
+              % (len(safety_removed), n_adult, n_mismatch, n_blacklist, n_risk,
+                 n_rules, len(st["pool"])))
     if guard_blocks:
         print("[池] 出口白名单误伤守卫：%d 个源因 blocked_hosts 非空被保留（待人工核对）:"
               % len(guard_blocks))
