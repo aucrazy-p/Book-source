@@ -13,7 +13,7 @@
   "eventListener": false,
   "exploreUrl": "玄幻::/list/1-{{page}}.html\n仙侠::/list/2-{{page}}.html\n言情::/list/3-{{page}}.html\n历史::/list/4-{{page}}.html\n网游::/list/5-{{page}}.html\n科幻::/list/6-{{page}}.html\n恐怖::/list/7-{{page}}.html\n其他::/list/8-{{page}}.html\n总排行榜::/book/allvisit-{{page}}.html\n本周排行::/book/weekvisit-{{page}}.html\n当月排行::/book/monthvisit-{{page}}.html\n总推荐榜::/book/allvote-{{page}}.html\n本周推荐::/book/weekvote-{{page}}.html\n当月推荐::/book/monthvote-{{page}}.html",
   "lastUpdateTime": 1734980912167,
-  "respondTime": 2639,
+  "respondTime": 2677,
   "ruleBookInfo": {
    "author": "[property=\"og:novel:author\"]@content",
    "coverUrl": ".info1@img@src",
@@ -128,7 +128,7 @@
   "eventListener": false,
   "exploreUrl": "[{\"title\":\"玄幻魔法\",\"url\":\"/book/sort1/0/{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"武侠修真\",\"url\":\"/book/sort2/0/{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"都市言情\",\"url\":\"/book/sort3/0/{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"历史军事\",\"url\":\"/book/sort4/0/{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"穿越架空\",\"url\":\"/book/sort5/0/{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"游戏竞技\",\"url\":\"/book/sort6/0/{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}}]",
   "lastUpdateTime": 1791114466813,
-  "respondTime": 229,
+  "respondTime": 264,
   "ruleBookInfo": {
    "author": "[property=\"og:novel:author\"]@content",
    "coverUrl": "class.divbox cf@img@src",
@@ -298,7 +298,7 @@
   "eventListener": false,
   "exploreScreen": "",
   "lastUpdateTime": 1787215646290,
-  "respondTime": 378,
+  "respondTime": 259,
   "ruleBookInfo": {
    "author": "class.small@tag.span.0@text",
    "intro": "class.intro@text",
@@ -344,7 +344,7 @@
   "enabledExplore": false,
   "eventListener": false,
   "lastUpdateTime": 1791061112924,
-  "respondTime": 436,
+  "respondTime": 283,
   "ruleBookInfo": {
    "author": "class.info@class.small@tag.span.0@text",
    "coverUrl": "class.cover@img@src",
@@ -453,7 +453,7 @@
   "eventListener": false,
   "exploreUrl": "[{\"title\":\"奇幻玄幻\",\"url\":\"/c/1-{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"武侠仙侠\",\"url\":\"/c/2-{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"都市官场\",\"url\":\"/c/3-{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"历史军事\",\"url\":\"/c/4-{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"言情穿越\",\"url\":\"/c/5-{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"灵异悬疑\",\"url\":\"/c/6-{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"游戏竞技\",\"url\":\"/c/7-{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"青春耽美\",\"url\":\"/c/8-{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"科幻同人\",\"url\":\"/c/9-{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"经典畅销\",\"url\":\"/c/10-{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"图书杂志\",\"url\":\"/c/11-{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"其它分类\",\"url\":\"/c/0-{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}}]",
   "lastUpdateTime": 1791140121929,
-  "respondTime": 392,
+  "respondTime": 220,
   "ruleBookInfo": {
    "author": "p.1@span@text",
    "intro": ".description@text",
@@ -502,7 +502,7 @@
   "exploreUrl": "完本::/wanbenxiaoshuo/\n最新::/",
   "header": "{\"User-Agent\": \"Mozilla/5.0 (Linux; Android 12; 22041211AC Build/SP1A.210812.016) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/96.0.4664.104 Mobile Safari/537.36\"}",
   "lastUpdateTime": 1791472788979,
-  "respondTime": 505,
+  "respondTime": 378,
   "ruleBookInfo": {
    "author": "[property=\"og:novel:author\"]@content",
    "coverUrl": "[property=\"og:image\"]@content",
@@ -560,7 +560,7 @@
   "eventListener": false,
   "exploreUrl": "[\n{\"title\":\"༺ˇ»`ʚ分类ɞ´«ˇ༻\",\"url\":\"\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":1}},\n{\"title\":\"玄幻魔法\",\"url\":\"book/sort1/0/{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"武侠修真\",\"url\":\"book/sort2/0/{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"都市言情\",\"url\":\"book/sort3/0/{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"历史军事\",\"url\":\"book/sort4/0/{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"穿越架空\",\"url\":\"book/sort5/0/{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},\n{\"title\":\"游戏竞技\",\"url\":\"book/sort6/0/{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}}\n]",
   "lastUpdateTime": 1745854353521,
-  "respondTime": 547,
+  "respondTime": 444,
   "ruleBookInfo": {
    "author": "[property$=author]@content",
    "coverUrl": "[property$=image]@content",
@@ -621,7 +621,7 @@
   "eventListener": false,
   "exploreUrl": "[{\"title\":\"玄幻\",\"url\":\"/list/1.html\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"武侠\",\"url\":\"/list/2.html\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"都市\",\"url\":\"/list/3.html\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"历史\",\"url\":\"/list/4.html\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"网游\",\"url\":\"/list/6.html\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"科幻\",\"url\":\"/list/7.html\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"恐怖\",\"url\":\"/list/8.html\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"完本\",\"url\":\"/wanben/index.html\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"排行\",\"url\":\"/top/lastupdate.html\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}}]",
   "lastUpdateTime": 1794321156693,
-  "respondTime": 675,
+  "respondTime": 652,
   "ruleBookInfo": {
    "author": "meta[property=\"og:novel:author\"]@content",
    "coverUrl": "meta[property=\"og:image\"]@content",
@@ -682,7 +682,7 @@
   "enabledExplore": false,
   "eventListener": false,
   "lastUpdateTime": 1793343209515,
-  "respondTime": 447,
+  "respondTime": 299,
   "ruleBookInfo": {
    "author": "class.block_txt2@p.2@text",
    "coverUrl": "class.block_img2@img@src",
@@ -1521,7 +1521,7 @@
   "exploreUrl": "[{\"title\":\"全部🏷分类\",\"url\":\"\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":1}},\n{\"title\":\"奇幻·玄幻\",\"url\":\"/catalog/xuanhuan_{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"科幻·游戏\",\"url\":\"/catalog/game_{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"武侠·仙侠\",\"url\":\"/catalog/xianxia_{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"女生·言情\",\"url\":\"/catalog/yanqing_{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"都市·娱乐\",\"url\":\"/catalog/dushi_{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"历史·军事\",\"url\":\"/catalog/lishi_{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"悬疑·灵异\",\"url\":\"/catalog/kongbu_{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"耽美·纯爱\",\"url\":\"/catalog/chunai_{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}},{\"title\":\"轻小说\",\"url\":\"/catalog/light_{{page}}.html\",\"style\":{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":0.25}}]",
   "header": "{'User-Agent':'Mozilla/5.0 (Linux; Android 14; V2304A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/123.0.6312.118 Mobile Safari/537.36',\n\"Referer\":\"https://www.sswsk.com/\"}",
   "lastUpdateTime": 1786965445949,
-  "respondTime": 404,
+  "respondTime": 336,
   "ruleBookInfo": {
    "author": "[property=\"og:novel:author\"]@content",
    "coverUrl": "[property=\"og:image\"]@content",
@@ -1806,6 +1806,56 @@
   "weight": 0,
   "_upstream": "yckceo:fill:1175",
   "_upstream_name": "26.6.27-自用书源",
+  "_tier": "fill"
+ },
+ {
+  "bookSourceComment": "",
+  "bookSourceGroup": "",
+  "bookSourceName": "咋填小说",
+  "bookSourceType": 0,
+  "bookSourceUrl": "http://m.rulianshi.cc",
+  "customButton": false,
+  "customOrder": 5541,
+  "enabled": true,
+  "enabledCookieJar": false,
+  "enabledExplore": false,
+  "eventListener": false,
+  "lastUpdateTime": 1769589843906,
+  "respondTime": 269,
+  "ruleBookInfo": {
+   "author": "[property=\"og:novel:author\"]@content",
+   "coverUrl": "[property=\"og:image\"]@content",
+   "intro": "[property=\"og:description\"]@content",
+   "kind": "[property=\"og:novel:category\"]@content",
+   "lastChapter": "[property=\"og:novel:latest_chapter_name\"]@content",
+   "name": "[property=\"og:novel:book_name\"]@content",
+   "tocUrl": "[property=\"og:novel:read_url\"]@content"
+  },
+  "ruleContent": {
+   "content": "class.nr_nr@tag.div.1@textNodes",
+   "nextContentUrl": "text.下一页@href"
+  },
+  "ruleExplore": {},
+  "ruleSearch": {
+   "author": "p.3@text##作者：",
+   "bookList": "class.block",
+   "bookUrl": "a.0@href",
+   "checkKeyWord": "我的",
+   "coverUrl": "img@src",
+   "kind": "p.2@text##分类：",
+   "lastChapter": "p.4@tag.a@text",
+   "name": "h2@text"
+  },
+  "ruleToc": {
+   "chapterList": "class.cover@tag.ul.1@tag.a",
+   "chapterName": "text",
+   "chapterUrl": "href",
+   "nextTocUrl": "text.下一页@href"
+  },
+  "searchUrl": "s.php?q={{key}}&submit=",
+  "weight": 0,
+  "_upstream": "yckceo:fill:1377",
+  "_upstream_name": "自用",
   "_tier": "fill"
  }
 ]
